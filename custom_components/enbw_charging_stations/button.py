@@ -32,6 +32,7 @@ class RefreshButton(EnbwEntity, ButtonEntity):
         return True  # also usable to retry a failed or paused station
 
     async def async_press(self) -> None:
+        self.coordinator.raise_if_rate_limited()
         await self.coordinator.async_manual_refresh()
 
 
@@ -48,4 +49,7 @@ class RefreshAllButton(ButtonEntity):
         self.entity_id = f"button.{ENTITY_PREFIX}_refresh_all"
 
     async def async_press(self) -> None:
-        await asyncio.gather(*(c.async_manual_refresh() for c in self._entry.runtime_data.coordinators.values()))
+        coordinators = list(self._entry.runtime_data.coordinators.values())
+        if coordinators:
+            coordinators[0].raise_if_rate_limited()  # all stations share one API client
+        await asyncio.gather(*(c.async_manual_refresh() for c in coordinators))

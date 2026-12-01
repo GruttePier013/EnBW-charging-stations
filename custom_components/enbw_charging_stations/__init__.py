@@ -90,6 +90,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 if ident[0] == DOMAIN
             }
             coordinators = {k: c for k, c in coordinators.items() if k in keys}
+        for coordinator in coordinators.values():
+            coordinator.raise_if_rate_limited()  # tell the user instead of silently doing nothing
         # all at once is fine: the API client queues the requests and spaces them out
         await asyncio.gather(*(c.async_manual_refresh() for c in coordinators.values()))
 

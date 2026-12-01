@@ -344,8 +344,8 @@
             "description": "Pauses automatic refreshing after repeated errors so EnBW is not hammered. Manual refresh (button) always works and resumes a paused station.",
             "data": {
               "max_errors": "Pause a station after this many consecutive errors",
-              "api_max_errors": "Pause all automatic calls after this many consecutive API errors",
-              "api_spacing": "Wait between automatic API calls (seconds)"
+              "api_max_errors": "Pause all automatic calls after this many API errors (in a row, or within the last twice as many calls)",
+              "api_spacing": "Wait between API calls, also manual ones (seconds)"
             }
           }
         }
@@ -600,6 +600,11 @@
     "refresh": {
       "name": "Refresh charging stations",
       "description": "Fetches the current status right now. Without a target all stations are refreshed; pick devices or entities to refresh only those stations (also resumes paused stations)."
+    }
+  },
+  "exceptions": {
+    "rate_limited": {
+      "message": "EnBW is limiting the number of requests. Try again in about {seconds} seconds."
     }
   }
 }

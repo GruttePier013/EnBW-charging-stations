@@ -11,7 +11,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_time_change, async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -115,6 +115,15 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ir.async_delete_issue(hass, DOMAIN, issue_id(self.key))  # fresh state after a reload
 
     # ---- refresh entry points
+    def raise_if_rate_limited(self) -> None:
+        """For the button and the action: tell the user instead of silently doing nothing."""
+        if self.api.rate_limited:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="rate_limited",
+                translation_placeholders={"seconds": str(round(self.api.blocked_for))},
+            )
+
     async def async_auto_refresh(self) -> None:
         """Automatic refresh (schedule, zone): honours pause, backoff and the API circuit breaker."""
         if self.paused or self.api.blocked or time.monotonic() < self._backoff_until:
@@ -295,7 +304,10 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             detail = await self.api.async_detail(self.station_id, auto=not self._manual_requested)
         except EnbwAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
-        except EnbwBlocked as err:  # API paused between the check and the call: not the station's fault
+        except EnbwBlocked as err:  # API paused or rate limited: not the station's fault
+            if self.data:  # keep showing the last data instead of turning everything 'unknown'
+                _LOGGER.debug("Refresh of %s skipped: %s", self.key, err)
+                return self.data
             raise UpdateFailed(str(err)) from err
         except EnbwApiError as err:
             self._register_error()

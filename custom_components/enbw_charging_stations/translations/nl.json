@@ -344,8 +344,8 @@
             "description": "Pauzeert automatisch vernieuwen na herhaalde fouten, zodat EnBW niet onnodig wordt belast. Handmatig vernieuwen (knop) werkt altijd en hervat een gepauzeerde laadpaal.",
             "data": {
               "max_errors": "Laadpaal pauzeren na aantal fouten achter elkaar",
-              "api_max_errors": "Alle automatische aanroepen pauzeren na aantal API-fouten achter elkaar",
-              "api_spacing": "Wachttijd tussen automatische API-aanroepen (seconden)"
+              "api_max_errors": "Alle automatische aanroepen pauzeren na aantal API-fouten (achter elkaar, of binnen de laatste twee keer zoveel aanroepen)",
+              "api_spacing": "Wachttijd tussen API-aanroepen, ook handmatige (seconden)"
             }
           }
         }
@@ -600,6 +600,11 @@
     "refresh": {
       "name": "Laadpalen vernieuwen",
       "description": "Haalt direct de actuele status op. Zonder doel worden alle laadpalen ververst; kies apparaten of entiteiten om alleen die laadpalen te verversen (hervat ook gepauzeerde laadpalen)."
+    }
+  },
+  "exceptions": {
+    "rate_limited": {
+      "message": "EnBW begrenst het aantal aanvragen. Probeer het over ongeveer {seconds} seconden opnieuw."
     }
   }
 }

@@ -679,6 +679,28 @@ async def test_rate_limit_also_blocks_manual_calls_and_survives_success(hass: Ho
     assert api.rate_limited and api.blocked_for > 100
 
 
+async def test_button_during_rate_limit_explains_and_keeps_the_data(hass: HomeAssistant, aioclient_mock):
+    from homeassistant.exceptions import HomeAssistantError
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    coordinator = e.runtime_data.coordinators["123"]
+    e.runtime_data.api._record_failure(retry_after=120)
+    calls = aioclient_mock.call_count
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call("button", "press", {"entity_id": eid(hass, "button", "refresh")}, blocking=True)
+    assert err.value.translation_key == "rate_limited"
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
+    assert aioclient_mock.call_count == calls
+
+    # a rate limit that starts while a refresh waits in the queue: the last data stays visible
+    await coordinator.async_manual_refresh()
+    assert coordinator.last_update_success
+    assert hass.states.get(eid(hass, "sensor", "location")).state == "2/4 available"
+
+
 async def test_retry_after_as_http_date(hass: HomeAssistant, aioclient_mock):
     from datetime import UTC, datetime, timedelta
     from email.utils import format_datetime
