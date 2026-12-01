@@ -458,7 +458,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "station_name": self.station["name"],
                 "person": (state.attributes.get("friendly_name") if state else None) or person,
                 "entity_id": person,
-                "activity": tracker.activity(person) if tracker else None,
+                "activity": tracker.current_activity(person) if tracker else None,
                 "distance_m": distance,
             },
         )

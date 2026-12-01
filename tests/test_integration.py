@@ -1403,3 +1403,59 @@ def test_spellcheck_parsing_and_plausibility():
     assert looks_like("Proef", "Proefstraat 20, Voorbeeldstad")  # incomplete word
     assert not looks_like("Voorbeeldlan", "Voorbeeldweg, Voorbeeldstad")
     assert looks_like("Proefstraat 20", "Proefstraat 20, Voorbeeldstad")
+
+
+async def test_proximity_builds_one_snapshot_per_state_change(hass: HomeAssistant, aioclient_mock, monkeypatch):
+    from custom_components.enbw_charging_stations.proximity import ProximityTracker
+
+    for sid in (1, 2, 3):
+        aioclient_mock.get(f"{API_BASE}/chargestations/{sid}", json=DETAIL)
+    stations = [{**STATION, "id": str(i), "name": f"Paal {i}"} for i in (1, 2, 3)]
+    e = MockConfigEntry(domain=DOMAIN, data={"api_key": "k", "stations": stations}, unique_id=DOMAIN)
+    await setup(hass, e)
+    counts = {"positions": 0, "activity": 0}
+    positions, activity = ProximityTracker._positions, ProximityTracker.activity
+
+    def count_positions(self):
+        counts["positions"] += 1
+        return positions(self)
+
+    def count_activity(self, person):
+        counts["activity"] += 1
+        return activity(self, person)
+
+    monkeypatch.setattr(ProximityTracker, "_positions", count_positions)
+    monkeypatch.setattr(ProximityTracker, "activity", count_activity)
+    hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001})
+    await hass.async_block_till_done()
+    assert counts == {"positions": 1, "activity": 1}  # three stations in range, one lookup each
+    assert all(c.nearby == {"person.alice": 13} for c in e.runtime_data.coordinators.values())
+
+
+async def test_activity_sensor_added_later_is_found(hass: HomeAssistant, aioclient_mock):
+    """The person -> activity sensor cache is refreshed when the entity registry changes."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    phone = MockConfigEntry(domain="mobile_app")
+    phone.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=phone.entry_id, identifiers={("mobile_app", "phone")}
+    )
+    reg = er.async_get(hass)
+    reg.async_get_or_create("device_tracker", "mobile_app", "phone", device_id=device.id, suggested_object_id="phone")
+    person = {"latitude": 52.3701, "longitude": 4.9001, "device_trackers": ["device_tracker.phone"]}
+    hass.states.async_set("person.alice", "home", person)
+    await hass.async_block_till_done()
+    coordinator = e.runtime_data.coordinators["123"]
+    assert "person.alice" in coordinator.nearby  # no activity sensor yet: counts
+
+    reg.async_get_or_create(
+        "sensor", "mobile_app", "phone_detected_activity", device_id=device.id, suggested_object_id="phone_activity"
+    )
+    hass.states.async_set("sensor.phone_activity", "walking")
+    await hass.async_block_till_done()
+    assert coordinator.nearby == {}  # the new sensor is used right away

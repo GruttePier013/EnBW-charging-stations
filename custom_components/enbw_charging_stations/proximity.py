@@ -3,6 +3,11 @@
 No Home Assistant zones are created or changed. The integration compares the GPS position of
 persons with the station, starts a refresh visit when someone enters the radius and keeps track
 of who is getting closer (used for "approach only" refreshing and the distance sensor).
+
+Per state change the shared work is done once: the person positions are read once, and the
+Companion app activity of a person is looked up at most once (only for persons inside some
+station's radius). Which activity sensor belongs to a person is cached and forgotten whenever the
+entity registry changes; the activity itself is always read from the current state.
 """
 
 from __future__ import annotations
@@ -43,16 +48,32 @@ class ProximityTracker:
         self.persons = set(persons)  # empty = all persons
         # reference distance per (station, person) used to detect approaching
         self._reference: dict[tuple[str, str], int] = {}
+        # device trackers of a person -> their Companion app activity sensors (registry data, not states)
+        self._activity_sensors: dict[tuple[str, ...], tuple[str, ...]] = {}
+        self._snapshot: dict[str, str | None] | None = None  # activities of the evaluation in progress
 
     @callback
     def async_start(self) -> CALLBACK_TYPE:
-        for c in self.coordinators.values():
-            self.evaluate(c, trigger=False)
-        return self.hass.bus.async_listen(
-            EVENT_STATE_CHANGED,
-            self._handle_state_change,
-            event_filter=self._is_relevant_event,
-        )
+        self.evaluate_all(trigger=False)
+        unsubs = [
+            self.hass.bus.async_listen(
+                EVENT_STATE_CHANGED,
+                self._handle_state_change,
+                event_filter=self._is_relevant_event,
+            ),
+            self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._handle_registry_update),
+        ]
+
+        @callback
+        def _stop() -> None:
+            for unsub in unsubs:
+                unsub()
+
+        return _stop
+
+    @callback
+    def _handle_registry_update(self, _event: Event) -> None:
+        self._activity_sensors.clear()  # a phone was added, removed or renamed: look up again
 
     @callback
     def _is_relevant_event(self, data: EventStateChangedData) -> bool:
@@ -67,8 +88,48 @@ class ProximityTracker:
 
     @callback
     def _handle_state_change(self, event: Event[EventStateChangedData]) -> None:
-        for c in self.coordinators.values():
-            self.evaluate(c, trigger=True)
+        self.evaluate_all(trigger=True)
+
+    @callback
+    def evaluate_all(self, trigger: bool) -> None:
+        """Evaluate every station with one shared snapshot of positions and activities."""
+        positions = self._positions()
+        activities: dict[str, str | None] = {}  # filled lazily, at most one lookup per person
+        self._snapshot = activities
+        try:
+            for c in self.coordinators.values():
+                self.evaluate(c, trigger, positions=positions, activities=activities)
+        finally:
+            self._snapshot = None
+
+    def current_activity(self, person: str) -> str | None:
+        """Activity from the evaluation in progress (used for the zone event), else a fresh lookup."""
+        snapshot = self._snapshot
+        if snapshot is None:
+            return self.activity(person)
+        if person not in snapshot:
+            snapshot[person] = self.activity(person)
+        return snapshot[person]
+
+    def _sensors_for(self, trackers: tuple[str, ...]) -> tuple[str, ...]:
+        """Companion app ``detected_activity`` sensors on the devices of these trackers (cached)."""
+        if (cached := self._activity_sensors.get(trackers)) is not None:
+            return cached
+        registry = er.async_get(self.hass)
+        found: list[str] = []
+        for tracker in trackers:
+            entry = registry.async_get(tracker)
+            if entry is None or entry.device_id is None:
+                continue
+            found.extend(
+                candidate.entity_id
+                for candidate in er.async_entries_for_device(registry, entry.device_id)
+                if candidate.platform == "mobile_app"
+                and candidate.domain == "sensor"
+                and "detected_activity" in (candidate.unique_id or "")
+            )
+        self._activity_sensors[trackers] = result = tuple(found)
+        return result
 
     def activity(self, person: str) -> str | None:
         """Companion app activity of a person (``detected_activity`` sensor), or None when there is none.
@@ -82,25 +143,16 @@ class ProximityTracker:
         trackers = list(state.attributes.get("device_trackers") or [])
         if source := state.attributes.get("source"):
             trackers.append(source)
-        registry = er.async_get(self.hass)
-        for tracker in trackers:
-            entry = registry.async_get(tracker)
-            if entry is None or entry.device_id is None:
-                continue
-            for candidate in er.async_entries_for_device(registry, entry.device_id):
-                if (
-                    candidate.platform == "mobile_app"
-                    and candidate.domain == "sensor"
-                    and "detected_activity" in (candidate.unique_id or "")
-                    and (activity := self.hass.states.get(candidate.entity_id))
-                    and activity.state not in ("unavailable", "unknown", "")
-                ):
-                    return activity.state
+        for sensor in self._sensors_for(tuple(trackers)):
+            if (activity := self.hass.states.get(sensor)) and activity.state not in ("unavailable", "unknown", ""):
+                return activity.state
         return None
 
-    def _counts(self, person: str) -> bool:
+    def _counts(self, person: str, activities: dict[str, str | None]) -> bool:
         """A person counts for the zone unless the phone reports walking, running or cycling."""
-        return self.activity(person) not in ACTIVITIES_IGNORED
+        if person not in activities:
+            activities[person] = self.activity(person)
+        return activities[person] not in ACTIVITIES_IGNORED
 
     def _positions(self) -> dict[str, tuple[float, float]]:
         out: dict[str, tuple[float, float]] = {}
@@ -133,17 +185,29 @@ class ProximityTracker:
                 self._reference[key] = distance
 
     @callback
-    def evaluate(self, coordinator: StationCoordinator, trigger: bool) -> None:
+    def evaluate(
+        self,
+        coordinator: StationCoordinator,
+        trigger: bool,
+        *,
+        positions: dict[str, tuple[float, float]] | None = None,
+        activities: dict[str, str | None] | None = None,
+    ) -> None:
+        """Proximity of one station; ``positions``/``activities`` are the shared snapshot of ``evaluate_all``."""
         loc = coordinator.location
         if loc is None:
             coordinator.set_proximity({}, None)
             return
-        dists = {
-            entity: round(distance_m(loc[0], loc[1], lat, lon)) for entity, (lat, lon) in self._positions().items()
-        }
+        if positions is None:
+            positions = self._positions()
+        if activities is None:
+            activities = {}
+        dists = {entity: round(distance_m(loc[0], loc[1], lat, lon)) for entity, (lat, lon) in positions.items()}
         self._update_approach(coordinator, dists)
         radius = coordinator.proximity_radius
-        nearby = {e: d for e, d in dists.items() if d <= radius and self._counts(e)}
+        nearby = {e: d for e, d in dists.items() if d <= radius and self._counts(e, activities)}
+        # Deliberate: the distance sensor shows the nearest tracked person, also one who is walking or
+        # cycling (it answers "how far is the nearest person"); only the zone ignores those activities.
         nearest_entity = min(dists, key=dists.__getitem__) if dists else None
         nearest = coarse_distance(dists[nearest_entity]) if nearest_entity else None
         coordinator.set_proximity(nearby, nearest, trigger=trigger, nearest_entity=nearest_entity)
