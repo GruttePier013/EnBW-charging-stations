@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not work as expected
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the [Troubleshooting](https://github.com/GruttePier013/EnBW-charging-stations#troubleshooting) section first.
+        **Never paste your EnBW API key.** The diagnostics download already masks it, together with persons and coordinates.
+  - type: input
+    id: ha-version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.11.1"
+    validations:
+      required: true
+  - type: input
+    id: integration-version
+    attributes:
+      label: Integration version
+      placeholder: "v1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Configure → ...
+        2. ...
+  - type: input
+    id: station
+    attributes:
+      label: Station number (optional)
+      description: The EnBW station number (sensor *ID*), if the problem is about one station.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: "Devices & services → EnBW Laadpalen → ⋮ → Download diagnostics. Drag the file here."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: "With debug logging on (`custom_components.enbw_charging_stations: debug`), if possible."
+      render: shell

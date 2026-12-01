@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an idea or improvement
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the situation or problem this would solve.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How could the integration help? Entities, settings, events, ...
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else

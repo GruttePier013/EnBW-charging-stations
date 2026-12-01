@@ -1,0 +1,4 @@
+refresh:
+  target:
+    entity:
+      integration: enbw_charging_stations

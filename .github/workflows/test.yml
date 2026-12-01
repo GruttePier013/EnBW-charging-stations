@@ -1,0 +1,46 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+
+  pytest:
+    name: Pytest (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # newest Home Assistant
+          - name: latest HA
+            python: "3.14"
+            pin: ""
+          # the minimum from hacs.json (2026.2): pytest-homeassistant-custom-component 0.13.316 = HA 2026.2.3
+          - name: minimum HA
+            python: "3.13"
+            pin: "pytest-homeassistant-custom-component==0.13.316"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - name: Install dependencies
+        run: pip install -r requirements_test.txt ${{ matrix.pin }}
+      - name: Run pytest
+        run: pytest --verbose

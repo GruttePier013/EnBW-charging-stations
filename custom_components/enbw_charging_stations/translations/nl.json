@@ -1,0 +1,601 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EnBW Laadpalen",
+        "description": "Voer je EnBW API-sleutel in (eenmalig; hij geldt voor alle laadpalen). Je haalt hem op via de ontwikkelaarstools van je browser op de [laadpaalkaart van EnBW]({finder_url}): zoek in het netwerkverkeer naar een aanroep van `/emobility-public-api/api/v1/chargestations` en kopieer de waarde van de header `Ocp-Apim-Subscription-Key`.",
+        "data": {
+          "api_key": "API-sleutel"
+        }
+      },
+      "menu": {
+        "title": "Laadpalen toevoegen",
+        "menu_options": {
+          "search": "Laadpalen zoeken in een zone op de kaart",
+          "manual": "Stationsnummer invoeren"
+        }
+      },
+      "search": {
+        "title": "Laadpalen zoeken",
+        "description": "Typ een plaatsnaam en druk op Enter: de pin springt erheen. Verfijn de pin of de cirkel (50–5000 m) en kies *Verzenden* om te zoeken.",
+        "data": {
+          "location": "Zone op de kaart",
+          "address": "Plaatsnaam of adres"
+        }
+      },
+      "select_station": {
+        "title": "Selecteer laadpalen",
+        "description": "### ⚡ {count} Laadpalen gevonden.\n\n*Fun fact: samen {total} kW aan laadvermogen in deze zone.*\n\nSelecteer welke je wilt toevoegen. Elke laadpaal wordt een eigen apparaat.",
+        "data": {
+          "station_0": "{blank}",
+          "station_1": "{blank}",
+          "station_2": "{blank}",
+          "station_3": "{blank}",
+          "station_4": "{blank}",
+          "station_5": "{blank}",
+          "station_6": "{blank}",
+          "station_7": "{blank}",
+          "station_8": "{blank}",
+          "station_9": "{blank}",
+          "station_10": "{blank}",
+          "station_11": "{blank}",
+          "station_12": "{blank}",
+          "station_13": "{blank}",
+          "station_14": "{blank}",
+          "station_15": "{blank}",
+          "station_16": "{blank}",
+          "station_17": "{blank}",
+          "station_18": "{blank}",
+          "station_19": "{blank}",
+          "station_20": "{blank}",
+          "station_21": "{blank}",
+          "station_22": "{blank}",
+          "station_23": "{blank}",
+          "station_24": "{blank}"
+        },
+        "data_description": {
+          "station_0": "{status_0} beschikbaar, ⚡{power_0} vermogen, 📍{code_0}, {dist_0} van huis",
+          "station_1": "{status_1} beschikbaar, ⚡{power_1} vermogen, 📍{code_1}, {dist_1} van huis",
+          "station_2": "{status_2} beschikbaar, ⚡{power_2} vermogen, 📍{code_2}, {dist_2} van huis",
+          "station_3": "{status_3} beschikbaar, ⚡{power_3} vermogen, 📍{code_3}, {dist_3} van huis",
+          "station_4": "{status_4} beschikbaar, ⚡{power_4} vermogen, 📍{code_4}, {dist_4} van huis",
+          "station_5": "{status_5} beschikbaar, ⚡{power_5} vermogen, 📍{code_5}, {dist_5} van huis",
+          "station_6": "{status_6} beschikbaar, ⚡{power_6} vermogen, 📍{code_6}, {dist_6} van huis",
+          "station_7": "{status_7} beschikbaar, ⚡{power_7} vermogen, 📍{code_7}, {dist_7} van huis",
+          "station_8": "{status_8} beschikbaar, ⚡{power_8} vermogen, 📍{code_8}, {dist_8} van huis",
+          "station_9": "{status_9} beschikbaar, ⚡{power_9} vermogen, 📍{code_9}, {dist_9} van huis",
+          "station_10": "{status_10} beschikbaar, ⚡{power_10} vermogen, 📍{code_10}, {dist_10} van huis",
+          "station_11": "{status_11} beschikbaar, ⚡{power_11} vermogen, 📍{code_11}, {dist_11} van huis",
+          "station_12": "{status_12} beschikbaar, ⚡{power_12} vermogen, 📍{code_12}, {dist_12} van huis",
+          "station_13": "{status_13} beschikbaar, ⚡{power_13} vermogen, 📍{code_13}, {dist_13} van huis",
+          "station_14": "{status_14} beschikbaar, ⚡{power_14} vermogen, 📍{code_14}, {dist_14} van huis",
+          "station_15": "{status_15} beschikbaar, ⚡{power_15} vermogen, 📍{code_15}, {dist_15} van huis",
+          "station_16": "{status_16} beschikbaar, ⚡{power_16} vermogen, 📍{code_16}, {dist_16} van huis",
+          "station_17": "{status_17} beschikbaar, ⚡{power_17} vermogen, 📍{code_17}, {dist_17} van huis",
+          "station_18": "{status_18} beschikbaar, ⚡{power_18} vermogen, 📍{code_18}, {dist_18} van huis",
+          "station_19": "{status_19} beschikbaar, ⚡{power_19} vermogen, 📍{code_19}, {dist_19} van huis",
+          "station_20": "{status_20} beschikbaar, ⚡{power_20} vermogen, 📍{code_20}, {dist_20} van huis",
+          "station_21": "{status_21} beschikbaar, ⚡{power_21} vermogen, 📍{code_21}, {dist_21} van huis",
+          "station_22": "{status_22} beschikbaar, ⚡{power_22} vermogen, 📍{code_22}, {dist_22} van huis",
+          "station_23": "{status_23} beschikbaar, ⚡{power_23} vermogen, 📍{code_23}, {dist_23} van huis",
+          "station_24": "{status_24} beschikbaar, ⚡{power_24} vermogen, 📍{code_24}, {dist_24} van huis"
+        }
+      },
+      "station_details": {
+        "title": "Laadpaal instellen",
+        "description": "{progress}\n\nHuidige status: {status}\n\nVink de connectortypen aan die je wilt meetellen (niets aanvinken = alle typen) en stel eventueel een minimaal vermogen in. Het filter bepaalt welke laadpunten meetellen in *Laadpunten*, *Beschikbare laadpunten* en *Beschikbaar*.",
+        "data": {
+          "name": "Naam",
+          "plug_types": "Connectortypen meetellen (leeg = alle)",
+          "min_power": "Minimaal vermogen (kW, 0 = geen filter)"
+        }
+      },
+      "manual": {
+        "title": "Stationsnummer invoeren",
+        "description": "Voer één of meer EnBW-stationsnummers (`stationId`) in, gescheiden door komma's. Elk station wordt een eigen apparaat. Daarna kies je naam en filter.",
+        "data": {
+          "station_ids": "Stationsnummer(s)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw verifiëren",
+        "description": "EnBW heeft de API-sleutel geweigerd. Voer een nieuwe sleutel in.",
+        "data": {
+          "api_key": "API-sleutel"
+        }
+      },
+      "defaults": {
+        "title": "Standaardwaarden",
+        "description": "Deze waarden gelden voor elke nieuwe laadpaal. Per laadpaal pas je ze later aan via de configuratie-entiteiten, en alle standaardwaarden wijzig je in *Configureren → Instellingen*. Verversen in de zone gebeurt per bezoek: bij binnenkomst één keer, daarna volgens de gekozen frequentie tot de maximale tijdsperiode voorbij is. Met *Vernieuwen bij naderen* wordt tijdens een bezoek alleen ververst zolang iemand dichterbij komt.",
+        "data": {
+          "default_schedule": "Standaard vernieuwingsfrequentie",
+          "default_radius": "Standaard zone radius (m)",
+          "default_refresh_on_approach": "Standaard vernieuwen in zone",
+          "default_zone_interval": "Vernieuwingsfrequentie wanneer iemand in de zone is",
+          "default_zone_stop_after": "Maximale tijdsperiode wanneer iemand in de zone is",
+          "default_approach_only": "Vernieuwen bij naderen"
+        }
+      },
+      "select_station_single": {
+        "title": "Selecteer laadpalen",
+        "description": "### ⚡ {count} Laadpaal gevonden.\n\n*Fun fact: samen {total} kW aan laadvermogen in deze zone.*\n\nSelecteer welke je wilt toevoegen. Elke laadpaal wordt een eigen apparaat.",
+        "data": {
+          "station_0": "{blank}",
+          "station_1": "{blank}",
+          "station_2": "{blank}",
+          "station_3": "{blank}",
+          "station_4": "{blank}",
+          "station_5": "{blank}",
+          "station_6": "{blank}",
+          "station_7": "{blank}",
+          "station_8": "{blank}",
+          "station_9": "{blank}",
+          "station_10": "{blank}",
+          "station_11": "{blank}",
+          "station_12": "{blank}",
+          "station_13": "{blank}",
+          "station_14": "{blank}",
+          "station_15": "{blank}",
+          "station_16": "{blank}",
+          "station_17": "{blank}",
+          "station_18": "{blank}",
+          "station_19": "{blank}",
+          "station_20": "{blank}",
+          "station_21": "{blank}",
+          "station_22": "{blank}",
+          "station_23": "{blank}",
+          "station_24": "{blank}"
+        },
+        "data_description": {
+          "station_0": "{status_0} beschikbaar, ⚡{power_0} vermogen, 📍{code_0}, {dist_0} van huis",
+          "station_1": "{status_1} beschikbaar, ⚡{power_1} vermogen, 📍{code_1}, {dist_1} van huis",
+          "station_2": "{status_2} beschikbaar, ⚡{power_2} vermogen, 📍{code_2}, {dist_2} van huis",
+          "station_3": "{status_3} beschikbaar, ⚡{power_3} vermogen, 📍{code_3}, {dist_3} van huis",
+          "station_4": "{status_4} beschikbaar, ⚡{power_4} vermogen, 📍{code_4}, {dist_4} van huis",
+          "station_5": "{status_5} beschikbaar, ⚡{power_5} vermogen, 📍{code_5}, {dist_5} van huis",
+          "station_6": "{status_6} beschikbaar, ⚡{power_6} vermogen, 📍{code_6}, {dist_6} van huis",
+          "station_7": "{status_7} beschikbaar, ⚡{power_7} vermogen, 📍{code_7}, {dist_7} van huis",
+          "station_8": "{status_8} beschikbaar, ⚡{power_8} vermogen, 📍{code_8}, {dist_8} van huis",
+          "station_9": "{status_9} beschikbaar, ⚡{power_9} vermogen, 📍{code_9}, {dist_9} van huis",
+          "station_10": "{status_10} beschikbaar, ⚡{power_10} vermogen, 📍{code_10}, {dist_10} van huis",
+          "station_11": "{status_11} beschikbaar, ⚡{power_11} vermogen, 📍{code_11}, {dist_11} van huis",
+          "station_12": "{status_12} beschikbaar, ⚡{power_12} vermogen, 📍{code_12}, {dist_12} van huis",
+          "station_13": "{status_13} beschikbaar, ⚡{power_13} vermogen, 📍{code_13}, {dist_13} van huis",
+          "station_14": "{status_14} beschikbaar, ⚡{power_14} vermogen, 📍{code_14}, {dist_14} van huis",
+          "station_15": "{status_15} beschikbaar, ⚡{power_15} vermogen, 📍{code_15}, {dist_15} van huis",
+          "station_16": "{status_16} beschikbaar, ⚡{power_16} vermogen, 📍{code_16}, {dist_16} van huis",
+          "station_17": "{status_17} beschikbaar, ⚡{power_17} vermogen, 📍{code_17}, {dist_17} van huis",
+          "station_18": "{status_18} beschikbaar, ⚡{power_18} vermogen, 📍{code_18}, {dist_18} van huis",
+          "station_19": "{status_19} beschikbaar, ⚡{power_19} vermogen, 📍{code_19}, {dist_19} van huis",
+          "station_20": "{status_20} beschikbaar, ⚡{power_20} vermogen, 📍{code_20}, {dist_20} van huis",
+          "station_21": "{status_21} beschikbaar, ⚡{power_21} vermogen, 📍{code_21}, {dist_21} van huis",
+          "station_22": "{status_22} beschikbaar, ⚡{power_22} vermogen, 📍{code_22}, {dist_22} van huis",
+          "station_23": "{status_23} beschikbaar, ⚡{power_23} vermogen, 📍{code_23}, {dist_23} van huis",
+          "station_24": "{status_24} beschikbaar, ⚡{power_24} vermogen, 📍{code_24}, {dist_24} van huis"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "EnBW weigert de API-sleutel.",
+      "cannot_connect": "Verbinding mislukt (EnBW of PDOK). Zie het logboek.",
+      "address_not_found": "Adres niet gevonden door PDOK.",
+      "no_selection": "Kies minstens één laadpaal.",
+      "station_not_found": "EnBW kent dit stationsnummer niet.",
+      "invalid_station_id": "Geen geldig stationsnummer gevonden."
+    },
+    "abort": {
+      "no_stations": "Geen (nieuwe) laadpalen gevonden binnen deze radius.",
+      "search_failed": "De laadpalen konden niet worden opgezocht (EnBW niet bereikbaar). Probeer het later opnieuw of voeg een station toe via 'Stationsnummer invoeren'.",
+      "invalid_auth": "EnBW weigert de API-sleutel.",
+      "already_configured": "Dit laadpaal is al toegevoegd.",
+      "single_instance_allowed": "Er is al een configuratie. Voeg laadpalen toe via Configureren.",
+      "reauth_successful": "API-sleutel bijgewerkt.",
+      "no_stations_configured": "Er zijn nog geen laadpalen geconfigureerd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Laadpalen beheren",
+        "menu_options": {
+          "search": "Laadpalen zoeken in een zone op de kaart",
+          "manual": "Laadpaal toevoegen via stationsnummer",
+          "edit_station": "Laadpaal bewerken",
+          "remove_stations": "Laadpalen verwijderen",
+          "settings": "Instellingen"
+        }
+      },
+      "search": {
+        "title": "Laadpalen zoeken",
+        "description": "Typ een plaatsnaam en druk op Enter: de pin springt erheen. Verfijn de pin of de cirkel (50–5000 m) en kies *Verzenden* om te zoeken.",
+        "data": {
+          "location": "Zone op de kaart",
+          "address": "Plaatsnaam of adres"
+        }
+      },
+      "select_station": {
+        "title": "Selecteer laadpalen",
+        "description": "### ⚡ {count} Laadpalen gevonden.\n\n*Fun fact: samen {total} kW aan laadvermogen in deze zone.*\n\nSelecteer welke je wilt toevoegen. Elke laadpaal wordt een eigen apparaat.",
+        "data": {
+          "station_0": "{blank}",
+          "station_1": "{blank}",
+          "station_2": "{blank}",
+          "station_3": "{blank}",
+          "station_4": "{blank}",
+          "station_5": "{blank}",
+          "station_6": "{blank}",
+          "station_7": "{blank}",
+          "station_8": "{blank}",
+          "station_9": "{blank}",
+          "station_10": "{blank}",
+          "station_11": "{blank}",
+          "station_12": "{blank}",
+          "station_13": "{blank}",
+          "station_14": "{blank}",
+          "station_15": "{blank}",
+          "station_16": "{blank}",
+          "station_17": "{blank}",
+          "station_18": "{blank}",
+          "station_19": "{blank}",
+          "station_20": "{blank}",
+          "station_21": "{blank}",
+          "station_22": "{blank}",
+          "station_23": "{blank}",
+          "station_24": "{blank}"
+        },
+        "data_description": {
+          "station_0": "{status_0} beschikbaar, ⚡{power_0} vermogen, 📍{code_0}, {dist_0} van huis",
+          "station_1": "{status_1} beschikbaar, ⚡{power_1} vermogen, 📍{code_1}, {dist_1} van huis",
+          "station_2": "{status_2} beschikbaar, ⚡{power_2} vermogen, 📍{code_2}, {dist_2} van huis",
+          "station_3": "{status_3} beschikbaar, ⚡{power_3} vermogen, 📍{code_3}, {dist_3} van huis",
+          "station_4": "{status_4} beschikbaar, ⚡{power_4} vermogen, 📍{code_4}, {dist_4} van huis",
+          "station_5": "{status_5} beschikbaar, ⚡{power_5} vermogen, 📍{code_5}, {dist_5} van huis",
+          "station_6": "{status_6} beschikbaar, ⚡{power_6} vermogen, 📍{code_6}, {dist_6} van huis",
+          "station_7": "{status_7} beschikbaar, ⚡{power_7} vermogen, 📍{code_7}, {dist_7} van huis",
+          "station_8": "{status_8} beschikbaar, ⚡{power_8} vermogen, 📍{code_8}, {dist_8} van huis",
+          "station_9": "{status_9} beschikbaar, ⚡{power_9} vermogen, 📍{code_9}, {dist_9} van huis",
+          "station_10": "{status_10} beschikbaar, ⚡{power_10} vermogen, 📍{code_10}, {dist_10} van huis",
+          "station_11": "{status_11} beschikbaar, ⚡{power_11} vermogen, 📍{code_11}, {dist_11} van huis",
+          "station_12": "{status_12} beschikbaar, ⚡{power_12} vermogen, 📍{code_12}, {dist_12} van huis",
+          "station_13": "{status_13} beschikbaar, ⚡{power_13} vermogen, 📍{code_13}, {dist_13} van huis",
+          "station_14": "{status_14} beschikbaar, ⚡{power_14} vermogen, 📍{code_14}, {dist_14} van huis",
+          "station_15": "{status_15} beschikbaar, ⚡{power_15} vermogen, 📍{code_15}, {dist_15} van huis",
+          "station_16": "{status_16} beschikbaar, ⚡{power_16} vermogen, 📍{code_16}, {dist_16} van huis",
+          "station_17": "{status_17} beschikbaar, ⚡{power_17} vermogen, 📍{code_17}, {dist_17} van huis",
+          "station_18": "{status_18} beschikbaar, ⚡{power_18} vermogen, 📍{code_18}, {dist_18} van huis",
+          "station_19": "{status_19} beschikbaar, ⚡{power_19} vermogen, 📍{code_19}, {dist_19} van huis",
+          "station_20": "{status_20} beschikbaar, ⚡{power_20} vermogen, 📍{code_20}, {dist_20} van huis",
+          "station_21": "{status_21} beschikbaar, ⚡{power_21} vermogen, 📍{code_21}, {dist_21} van huis",
+          "station_22": "{status_22} beschikbaar, ⚡{power_22} vermogen, 📍{code_22}, {dist_22} van huis",
+          "station_23": "{status_23} beschikbaar, ⚡{power_23} vermogen, 📍{code_23}, {dist_23} van huis",
+          "station_24": "{status_24} beschikbaar, ⚡{power_24} vermogen, 📍{code_24}, {dist_24} van huis"
+        }
+      },
+      "station_details": {
+        "title": "Laadpaal instellen",
+        "description": "{progress}\n\nHuidige status: {status}\n\nVink de connectortypen aan die je wilt meetellen (niets aanvinken = alle typen) en stel eventueel een minimaal vermogen in. Het filter bepaalt welke laadpunten meetellen in *Laadpunten*, *Beschikbare laadpunten* en *Beschikbaar*.",
+        "data": {
+          "name": "Naam",
+          "plug_types": "Connectortypen meetellen (leeg = alle)",
+          "min_power": "Minimaal vermogen (kW, 0 = geen filter)"
+        }
+      },
+      "manual": {
+        "title": "Stationsnummer invoeren",
+        "description": "Voer één of meer EnBW-stationsnummers (`stationId`) in, gescheiden door komma's. Elk station wordt een eigen apparaat. Daarna kies je naam en filter.",
+        "data": {
+          "station_ids": "Stationsnummer(s)"
+        }
+      },
+      "edit_station": {
+        "title": "Welk laadpaal?",
+        "data": {
+          "station": "Laadpaal"
+        }
+      },
+      "edit_details": {
+        "title": "Laadpaal bewerken",
+        "description": "Verschuif de pin om de positie van deze laadpaal op de HA-kaart aan te passen. De aangepaste positie geldt ook voor de nabijheid van personen.",
+        "data": {
+          "name": "Naam",
+          "plug_types": "Connectortypen meetellen (leeg = alle)",
+          "min_power": "Minimaal vermogen (kW, 0 = geen filter)",
+          "location": "Positie op de kaart",
+          "reset_location": "EnBW-positie herstellen"
+        }
+      },
+      "remove_stations": {
+        "title": "Laadpalen verwijderen",
+        "data": {
+          "remove": "Te verwijderen laadpalen"
+        }
+      },
+      "settings": {
+        "title": "Instellingen",
+        "description": "Kies welke personen meetellen voor de nabijheid (leeg = alle personen). Na vertrek uit de zone begint pas een nieuw verversbezoek als de zone zo lang leeg was; zo geeft GPS-ruis aan de rand geen extra verversingen.",
+        "data": {
+          "persons": "Gevolgde personen",
+          "zone_cooldown": "Opnieuw activeren na vertrek (min)",
+          "map_logo": "Marker met afbeelding op de HA-kaart (uit = gewoon icoon)"
+        },
+        "sections": {
+          "defaults": {
+            "name": "Standaardwaarden voor laadpalen",
+            "description": "Gelden voor nieuwe laadpalen. Vink *Toepassen op bestaande laadpalen* aan om ze ook bij alle bestaande laadpalen in te stellen (staat standaard uit; dan blijven hun eigen keuzes staan).",
+            "data": {
+              "default_schedule": "Standaard vernieuwingsfrequentie",
+              "default_radius": "Standaard zone radius (m)",
+              "default_refresh_on_approach": "Standaard vernieuwen in zone",
+              "default_zone_interval": "Vernieuwingsfrequentie wanneer iemand in de zone is",
+              "default_zone_stop_after": "Maximale tijdsperiode wanneer iemand in de zone is",
+              "apply_existing": "Toepassen op bestaande laadpalen",
+              "default_approach_only": "Vernieuwen bij naderen"
+            }
+          },
+          "api": {
+            "name": "API-sleutel",
+            "description": "Wijzig alleen als EnBW de huidige sleutel weigert.",
+            "data": {
+              "api_key": "API-sleutel"
+            }
+          },
+          "protection": {
+            "name": "Foutbeveiliging",
+            "description": "Pauzeert automatisch vernieuwen na herhaalde fouten, zodat EnBW niet onnodig wordt belast. Handmatig vernieuwen (knop) werkt altijd en hervat een gepauzeerde laadpaal.",
+            "data": {
+              "max_errors": "Laadpaal pauzeren na aantal fouten achter elkaar",
+              "api_max_errors": "Alle automatische aanroepen pauzeren na aantal API-fouten achter elkaar",
+              "api_spacing": "Wachttijd tussen automatische API-aanroepen (seconden)"
+            }
+          }
+        }
+      },
+      "select_station_single": {
+        "title": "Selecteer laadpalen",
+        "description": "### ⚡ {count} Laadpaal gevonden.\n\n*Fun fact: samen {total} kW aan laadvermogen in deze zone.*\n\nSelecteer welke je wilt toevoegen. Elke laadpaal wordt een eigen apparaat.",
+        "data": {
+          "station_0": "{blank}",
+          "station_1": "{blank}",
+          "station_2": "{blank}",
+          "station_3": "{blank}",
+          "station_4": "{blank}",
+          "station_5": "{blank}",
+          "station_6": "{blank}",
+          "station_7": "{blank}",
+          "station_8": "{blank}",
+          "station_9": "{blank}",
+          "station_10": "{blank}",
+          "station_11": "{blank}",
+          "station_12": "{blank}",
+          "station_13": "{blank}",
+          "station_14": "{blank}",
+          "station_15": "{blank}",
+          "station_16": "{blank}",
+          "station_17": "{blank}",
+          "station_18": "{blank}",
+          "station_19": "{blank}",
+          "station_20": "{blank}",
+          "station_21": "{blank}",
+          "station_22": "{blank}",
+          "station_23": "{blank}",
+          "station_24": "{blank}"
+        },
+        "data_description": {
+          "station_0": "{status_0} beschikbaar, ⚡{power_0} vermogen, 📍{code_0}, {dist_0} van huis",
+          "station_1": "{status_1} beschikbaar, ⚡{power_1} vermogen, 📍{code_1}, {dist_1} van huis",
+          "station_2": "{status_2} beschikbaar, ⚡{power_2} vermogen, 📍{code_2}, {dist_2} van huis",
+          "station_3": "{status_3} beschikbaar, ⚡{power_3} vermogen, 📍{code_3}, {dist_3} van huis",
+          "station_4": "{status_4} beschikbaar, ⚡{power_4} vermogen, 📍{code_4}, {dist_4} van huis",
+          "station_5": "{status_5} beschikbaar, ⚡{power_5} vermogen, 📍{code_5}, {dist_5} van huis",
+          "station_6": "{status_6} beschikbaar, ⚡{power_6} vermogen, 📍{code_6}, {dist_6} van huis",
+          "station_7": "{status_7} beschikbaar, ⚡{power_7} vermogen, 📍{code_7}, {dist_7} van huis",
+          "station_8": "{status_8} beschikbaar, ⚡{power_8} vermogen, 📍{code_8}, {dist_8} van huis",
+          "station_9": "{status_9} beschikbaar, ⚡{power_9} vermogen, 📍{code_9}, {dist_9} van huis",
+          "station_10": "{status_10} beschikbaar, ⚡{power_10} vermogen, 📍{code_10}, {dist_10} van huis",
+          "station_11": "{status_11} beschikbaar, ⚡{power_11} vermogen, 📍{code_11}, {dist_11} van huis",
+          "station_12": "{status_12} beschikbaar, ⚡{power_12} vermogen, 📍{code_12}, {dist_12} van huis",
+          "station_13": "{status_13} beschikbaar, ⚡{power_13} vermogen, 📍{code_13}, {dist_13} van huis",
+          "station_14": "{status_14} beschikbaar, ⚡{power_14} vermogen, 📍{code_14}, {dist_14} van huis",
+          "station_15": "{status_15} beschikbaar, ⚡{power_15} vermogen, 📍{code_15}, {dist_15} van huis",
+          "station_16": "{status_16} beschikbaar, ⚡{power_16} vermogen, 📍{code_16}, {dist_16} van huis",
+          "station_17": "{status_17} beschikbaar, ⚡{power_17} vermogen, 📍{code_17}, {dist_17} van huis",
+          "station_18": "{status_18} beschikbaar, ⚡{power_18} vermogen, 📍{code_18}, {dist_18} van huis",
+          "station_19": "{status_19} beschikbaar, ⚡{power_19} vermogen, 📍{code_19}, {dist_19} van huis",
+          "station_20": "{status_20} beschikbaar, ⚡{power_20} vermogen, 📍{code_20}, {dist_20} van huis",
+          "station_21": "{status_21} beschikbaar, ⚡{power_21} vermogen, 📍{code_21}, {dist_21} van huis",
+          "station_22": "{status_22} beschikbaar, ⚡{power_22} vermogen, 📍{code_22}, {dist_22} van huis",
+          "station_23": "{status_23} beschikbaar, ⚡{power_23} vermogen, 📍{code_23}, {dist_23} van huis",
+          "station_24": "{status_24} beschikbaar, ⚡{power_24} vermogen, 📍{code_24}, {dist_24} van huis"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "EnBW weigert de API-sleutel.",
+      "cannot_connect": "Verbinding mislukt (EnBW of PDOK). Zie het logboek.",
+      "address_not_found": "Adres niet gevonden door PDOK.",
+      "no_selection": "Kies minstens één laadpaal.",
+      "station_not_found": "EnBW kent dit stationsnummer niet.",
+      "invalid_station_id": "Geen geldig stationsnummer gevonden."
+    },
+    "abort": {
+      "no_stations": "Geen (nieuwe) laadpalen gevonden binnen deze radius.",
+      "search_failed": "De laadpalen konden niet worden opgezocht (EnBW niet bereikbaar). Probeer het later opnieuw of voeg een station toe via 'Stationsnummer invoeren'.",
+      "invalid_auth": "EnBW weigert de API-sleutel.",
+      "already_configured": "Dit laadpaal is al toegevoegd.",
+      "single_instance_allowed": "Er is al een configuratie. Voeg laadpalen toe via Configureren.",
+      "reauth_successful": "API-sleutel bijgewerkt.",
+      "no_stations_configured": "Er zijn nog geen laadpalen geconfigureerd."
+    }
+  },
+  "entity": {
+    "select": {
+      "refresh_schedule": {
+        "state": {
+          "never": "Nooit",
+          "daily": "Dagelijks (06:00)",
+          "hourly": "Ieder uur",
+          "every_30_min_06_09": "Elke 30 min (06–09 uur)",
+          "every_30_min_16_19": "Elke 30 min (16–19 uur)",
+          "every_15_min": "Elke 15 min",
+          "every_5_min": "Elke 5 min",
+          "every_5_min_rush": "Elke 5 min (06–09 en 16–19 uur)"
+        },
+        "name": "Vernieuwingsfrequentie"
+      },
+      "zone_refresh_interval": {
+        "state": {
+          "on_entry": "Bij binnenkomst (1x)",
+          "every_2_min": "Elke 2 min",
+          "every_5_min": "Elke 5 min",
+          "every_10_min": "Elke 10 min",
+          "every_15_min": "Elke 15 min"
+        },
+        "name": "Vernieuwingsfrequentie in zone"
+      },
+      "zone_refresh_stop": {
+        "state": {
+          "10_min": "10 min",
+          "30_min": "30 min",
+          "60_min": "60 min",
+          "120_min": "120 min",
+          "unlimited": "Onbeperkt"
+        },
+        "name": "Vernieuwen in zone stoppen na"
+      }
+    },
+    "sensor": {
+      "availability_visual": {
+        "name": "Beschikbaarheid (visueel)"
+      },
+      "points_available": {
+        "name": "Beschikbare laadpunten"
+      },
+      "connector_types": {
+        "name": "Connectortypen"
+      },
+      "power_max": {
+        "name": "Maximaal vermogen"
+      },
+      "person_nearby": {
+        "name": "Personen nabij"
+      },
+      "person_distance": {
+        "name": "Afstand tot persoon"
+      },
+      "points_fetched": {
+        "name": "Opgehaalde laadpunten"
+      },
+      "error_count": {
+        "name": "Opeenvolgende fouten"
+      },
+      "data_timestamp": {
+        "name": "Bijgewerkt"
+      },
+      "id": {
+        "name": "Locatiecode"
+      },
+      "distance": {
+        "name": "Afstand"
+      },
+      "location": {
+        "name": "Laadpaal op kaart"
+      }
+    },
+    "binary_sensor": {
+      "charge_point": {
+        "name": "Laadpunt {label}",
+        "state": {
+          "on": "Bezet",
+          "off": "Vrij"
+        }
+      },
+      "availability": {
+        "name": "Beschikbaar"
+      },
+      "error_paused": {
+        "name": "Gepauzeerd"
+      }
+    },
+    "event": {
+      "event": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "charge_point_available": "Laadpunt vrijgekomen"
+            }
+          }
+        },
+        "name": "Laadpunt vrijgekomen"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Vernieuwen"
+      },
+      "refresh_all": {
+        "name": "Alle laadpalen vernieuwen"
+      }
+    },
+    "number": {
+      "zone_radius": {
+        "name": "Zone radius"
+      }
+    },
+    "switch": {
+      "zone_refresh": {
+        "name": "Vernieuwen in zone"
+      },
+      "zone_refresh_approach": {
+        "name": "Vernieuwen bij naderen"
+      }
+    }
+  },
+  "selector": {
+    "refresh_schedule": {
+      "options": {
+        "never": "Nooit",
+        "daily": "Dagelijks (06:00)",
+        "hourly": "Ieder uur",
+        "every_30_min_06_09": "Elke 30 min (06–09 uur)",
+        "every_30_min_16_19": "Elke 30 min (16–19 uur)",
+        "every_15_min": "Elke 15 min",
+        "every_5_min": "Elke 5 min",
+        "every_5_min_rush": "Elke 5 min (06–09 en 16–19 uur)"
+      }
+    },
+    "zone_refresh": {
+      "options": {
+        "on_entry": "Bij binnenkomst (1x)",
+        "every_2_min": "Elke 2 min",
+        "every_5_min": "Elke 5 min",
+        "every_10_min": "Elke 10 min",
+        "every_15_min": "Elke 15 min"
+      }
+    },
+    "zone_stop_after": {
+      "options": {
+        "10_min": "10 min",
+        "30_min": "30 min",
+        "60_min": "60 min",
+        "120_min": "120 min",
+        "unlimited": "Onbeperkt"
+      }
+    }
+  },
+  "issues": {
+    "station_paused": {
+      "title": "Laadpaal gepauzeerd",
+      "description": "Automatisch vernieuwen van **{name}** is gepauzeerd na {errors} fouten achter elkaar. Druk op de knop *Vernieuwen* van de laadpaal om het opnieuw te proberen; bij succes wordt het automatisch vernieuwen hervat."
+    },
+    "api_paused": {
+      "title": "EnBW-API tijdelijk gepauzeerd",
+      "description": "Na {errors} fouten achter elkaar (of een begrenzing door EnBW) worden automatische aanroepen tijdelijk gepauzeerd en daarna met toenemende wachttijd hervat. Handmatig vernieuwen kan altijd."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Laadpalen vernieuwen",
+      "description": "Haalt direct de actuele status op. Zonder doel worden alle laadpalen ververst; kies apparaten of entiteiten om alleen die laadpalen te verversen (hervat ook gepauzeerde laadpalen)."
+    }
+  }
+}

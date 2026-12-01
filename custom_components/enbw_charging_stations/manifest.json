@@ -1,0 +1,20 @@
+{
+  "domain": "enbw_charging_stations",
+  "name": "EnBW Laadpalen",
+  "after_dependencies": [
+    "http",
+    "person"
+  ],
+  "codeowners": [
+    "@GruttePier013"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/GruttePier013/EnBW-charging-stations",
+  "import_executor": true,
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/GruttePier013/EnBW-charging-stations/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}
