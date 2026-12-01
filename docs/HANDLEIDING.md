@@ -182,10 +182,21 @@ actions:
 
 - **Per laadpaal:** na een fout wacht de integratie steeds langer (tot 15 min). Na X fouten achter
   elkaar (standaard 5) wordt de laadpaal gepauzeerd, met de melding *Laadpaal gepauzeerd* onder *Reparaties*.
-- **Hele API:** na X fouten achter elkaar (standaard 10) of een HTTP 429 pauzeren alle automatische
-  aanroepen tijdelijk (*EnBW-API tijdelijk gepauzeerd*). `Retry-After` wordt gerespecteerd.
-- **Spreiding:** automatische aanroepen hebben minstens N seconden ertussen (standaard 3 s).
-- De knop *Vernieuwen* en de actie `enbw_charging_stations.refresh` omzeilen een pauze en hervatten bij succes.
+  Een gepauzeerde laadpaal wordt elke 60 minuten automatisch opnieuw geprobeerd en hervat bij succes.
+- **Hele API:** na X fouten achter elkaar (standaard 10), of X mislukte aanroepen binnen de laatste 2·X,
+  pauzeren alle automatische aanroepen tijdelijk (*EnBW-API tijdelijk gepauzeerd*), steeds iets langer
+  als het opnieuw gebeurt.
+- **Begrenzing (HTTP 429):** helemaal geen aanroepen, ook geen handmatige, tot de `Retry-After` van
+  EnBW voorbij is (seconden of een datum; 5 minuten als die ontbreekt, hooguit 30 minuten). Melding
+  *Begrenzing door EnBW*.
+- **Spreiding:** elke API-aanroep, automatisch of handmatig, wacht tot er minstens N seconden
+  (standaard 3 s) sinds de vorige zijn verstreken. *Alles vernieuwen* en het vernieuwen na een herstart
+  vormen een wachtrij, geen piek.
+- **Eén aanroep per laadpaal:** vragen een schema, het binnenkomen van de zone en de knop tegelijk om
+  dezelfde laadpaal, dan delen ze één aanroep.
+- De knop *Vernieuwen* en de actie `enbw_charging_stations.refresh` omzeilen de pauze en back-off van
+  een laadpaal en de API-pauze na fouten (om te controleren of het weer werkt), en hervatten bij succes.
+  De spreiding en een begrenzing door EnBW omzeilen ze niet.
 
 Alles is instelbaar onder *Configureren → Instellingen*.
 
@@ -214,6 +225,8 @@ logger:
 
 **Beperkingen:** de EnBW-API is niet officieel gedocumenteerd; velden kunnen veranderen.
 Statussen die op een defect duiden (zoals `OUT_OF_SERVICE`, `INOPERATIVE`, `FAULTED`) tellen als
-*buiten werking*; andere onbekende statussen tellen als bezet.
+*buiten werking*; `UNKNOWN` telt als onbekend. Een status die de integratie helemaal niet kent telt als
+bezet (nooit als vrij), wordt één keer als waarschuwing gelogd en staat onder `unrecognized_statuses` in
+de diagnostiek. Meld zo'n status graag als issue.
 
 Dit is een onofficiële integratie, niet gelieerd aan EnBW, en wordt geleverd zonder garantie.
