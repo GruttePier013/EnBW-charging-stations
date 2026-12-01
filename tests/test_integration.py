@@ -35,7 +35,7 @@ def entry(**options):
 async def setup(hass, e):
     e.add_to_hass(hass)
     assert await hass.config_entries.async_setup(e.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def eid(hass, platform, key):
@@ -116,12 +116,12 @@ async def test_nearby_person_names_and_binary_removed(hass: HomeAssistant, aiocl
     # old 'Persoon nabij' binary_sensor from an earlier version
     reg.async_get_or_create("binary_sensor", DOMAIN, "123_nearby", config_entry=e)
     assert await hass.config_entries.async_setup(e.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert reg.async_get_entity_id("binary_sensor", DOMAIN, "123_nearby") is None
     assert hass.states.get(eid(hass, "sensor", "person_nearby")).state == "None"
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
     hass.states.async_set("person.bob", "home", {"latitude": 52.3702, "longitude": 4.9002, "friendly_name": "Bob"})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     st = hass.states.get(eid(hass, "sensor", "person_nearby"))
     assert st.state == "Alice, Bob" and st.attributes["count"] == 2
 
@@ -189,14 +189,14 @@ async def test_search_flow_and_options_remove(hass: HomeAssistant, aioclient_moc
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"station_0": ["0"]})
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"name": "Paal", "min_power": 0})
     assert r["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert [s["id"] for s in e.options["stations"]] == ["123"]
     assert eid(hass, "sensor", "location") is not None
 
     r = await hass.config_entries.options.async_init(e.entry_id)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "remove_stations"})
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"remove": ["123"]})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert e.options["stations"] == []
 
 
@@ -254,7 +254,7 @@ async def _advance(hass, freezer, minutes: float):
 
     freezer.tick(timedelta(minutes=minutes))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_zone_defaults(hass: HomeAssistant, aioclient_mock, monkeypatch):
@@ -270,7 +270,7 @@ async def test_zone_visit_window(hass: HomeAssistant, aioclient_mock, monkeypatc
     await _advance(hass, freezer, 6)
     assert aioclient_mock.call_count == 1  # nobody in the zone: nothing
     _person(hass, True)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert aioclient_mock.call_count == 2  # binnenkomst: 1x
     for expected in (3, 4):
         await _advance(hass, freezer, 5)
@@ -294,17 +294,17 @@ async def test_zone_cooldown_prevents_new_visit(hass: HomeAssistant, aioclient_m
         blocking=True,
     )
     _person(hass, True)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert aioclient_mock.call_count == 2  # nieuw bezoek
     _person(hass, False)
     await _advance(hass, freezer, 5)
     _person(hass, True)  # back within the cooldown (15 min): same visit, no refresh
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert aioclient_mock.call_count == 2
     _person(hass, False)
     await _advance(hass, freezer, 20)  # longer than the cooldown: the visit is over
     _person(hass, True)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert aioclient_mock.call_count == 3  # nieuw bezoek
 
 
@@ -313,7 +313,7 @@ async def test_zone_switch_off_stops_everything(hass: HomeAssistant, aioclient_m
     switch_id = eid(hass, "switch", "zone_refresh")
     await hass.services.async_call("switch", "turn_off", {"entity_id": switch_id}, blocking=True)
     _person(hass, True)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await _advance(hass, freezer, 6)
     assert aioclient_mock.call_count == 1  # hoofdschakelaar uit
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id}, blocking=True)
@@ -398,7 +398,7 @@ async def test_settings_apply_to_existing_only_when_ticked(hass: HomeAssistant, 
     # checkbox off: only the defaults are saved, existing stations keep their choice
     r = await _open_settings(hass, e)
     await hass.config_entries.options.async_configure(r["flow_id"], _settings_input(defaults=new))
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert e.options["default_zone_interval"] == "every_2_min"
     assert hass.states.get(eid(hass, "select", "zone_refresh_interval")).state == "every_15_min"
     assert hass.states.get(eid(hass, "number", "zone_radius")).state != "2000"
@@ -407,7 +407,7 @@ async def test_settings_apply_to_existing_only_when_ticked(hass: HomeAssistant, 
     await hass.config_entries.options.async_configure(
         r["flow_id"], _settings_input(defaults={**new, "apply_existing": True})
     )
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(eid(hass, "select", "zone_refresh_interval")).state == "every_2_min"
     assert hass.states.get(eid(hass, "number", "zone_radius")).state == "2000"
     assert hass.states.get(eid(hass, "switch", "zone_refresh")).state == "off"
@@ -589,7 +589,11 @@ async def test_api_spaces_automatic_calls(hass: HomeAssistant, aioclient_mock):
     await asyncio.gather(*(api.async_detail("123", auto=True) for _ in range(4)))
     assert time.monotonic() - started >= 0.14  # three gaps of 0.05 s, even though all started at once
     started = time.monotonic()
-    await asyncio.gather(*(api.async_detail("123") for _ in range(4)))  # manual / config flow: not paced
+    await asyncio.gather(*(api.async_detail("123") for _ in range(4)))  # manual calls are paced too
+    assert time.monotonic() - started >= 0.14
+    unpaced = EnbwApi(async_get_clientsession(hass), "k")  # the config flow's client has no spacing
+    started = time.monotonic()
+    await asyncio.gather(*(unpaced.async_detail("123") for _ in range(4)))
     assert time.monotonic() - started < 0.1
 
 
@@ -635,10 +639,111 @@ async def test_api_outage_creates_and_clears_repair_issue(hass: HomeAssistant, a
     e = entry()
     await setup(hass, e)
     api = e.runtime_data.api
-    api._record_failure(retry_after=120)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "api_paused") is not None
+    for _ in range(api._max_errors):
+        api._record_failure()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "api_paused")
+    assert issue is not None and issue.translation_key == "api_paused"
     api._record_success()
     assert ir.async_get(hass).async_get_issue(DOMAIN, "api_paused") is None
+
+
+async def test_rate_limit_has_its_own_repair_text(hass: HomeAssistant, aioclient_mock):
+    from homeassistant.helpers import issue_registry as ir
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    e.runtime_data.api._record_failure(retry_after=120)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "api_paused")
+    assert issue is not None and issue.translation_key == "api_rate_limited"
+    assert 100 < int(issue.translation_placeholders["seconds"]) <= 120
+
+
+async def test_rate_limit_also_blocks_manual_calls_and_survives_success(hass: HomeAssistant, aioclient_mock):
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    from custom_components.enbw_charging_stations.api import EnbwApi, EnbwApiError, EnbwBlocked
+
+    aioclient_mock.get(DETAIL_URL, status=429, headers={"Retry-After": "120"})
+    api = EnbwApi(async_get_clientsession(hass), "k")
+    with pytest.raises(EnbwApiError):
+        await api.async_detail("123")
+    assert api.rate_limited
+    calls = aioclient_mock.call_count
+    with pytest.raises(EnbwBlocked):
+        await api.async_detail("123")  # manual: refused without a request
+    with pytest.raises(EnbwBlocked):
+        await api.async_detail("123", auto=True)
+    assert aioclient_mock.call_count == calls
+    api._record_success()  # e.g. a 404 elsewhere: the API is healthy, but the rate limit stays
+    assert api.rate_limited and api.blocked_for > 100
+
+
+async def test_retry_after_as_http_date(hass: HomeAssistant, aioclient_mock):
+    from datetime import UTC, datetime, timedelta
+    from email.utils import format_datetime
+
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    from custom_components.enbw_charging_stations.api import EnbwApi, EnbwApiError, parse_retry_after
+
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    assert parse_retry_after("90") == 90
+    assert parse_retry_after(format_datetime(now + timedelta(minutes=2), usegmt=True), now) == 120
+    assert parse_retry_after(format_datetime(now - timedelta(minutes=2), usegmt=True), now) == 0
+    assert parse_retry_after("soon") is None and parse_retry_after(None) is None
+
+    later = format_datetime(datetime.now(UTC) + timedelta(seconds=200), usegmt=True)
+    aioclient_mock.get(DETAIL_URL, status=429, headers={"Retry-After": later})
+    api = EnbwApi(async_get_clientsession(hass), "k")
+    with pytest.raises(EnbwApiError):
+        await api.async_detail("123")
+    assert 150 < api.blocked_for <= 200  # not the 300 s default
+
+
+async def test_flapping_api_opens_the_breaker(hass: HomeAssistant, aioclient_mock):
+    """Every other request fails: never 'consecutive', but the sliding window still pauses the API."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    from custom_components.enbw_charging_stations.api import EnbwApi
+
+    api = EnbwApi(async_get_clientsession(hass), "k", max_errors=3)
+    for _ in range(2):
+        api._record_failure()
+        api._record_success()
+        assert not api.outage
+    api._record_failure()  # third failure within the last six requests
+    assert api.outage and api.consecutive_errors == 1
+    first = api.blocked_for
+    api._record_success()  # a manual check succeeds: breaker closes ...
+    assert not api.outage
+    api._record_failure()  # ... but the window is still bad: the next pause is longer
+    assert api.outage and api.blocked_for > first
+
+
+async def test_refresh_all_is_queued_not_a_burst(hass: HomeAssistant, aioclient_mock):
+    import time
+
+    stamps: list[float] = []
+
+    async def record(method, url, data):
+        stamps.append(time.monotonic())
+        return AiohttpClientMockResponse(method, url, json=DETAIL)
+
+    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+    for sid in range(1, 5):
+        aioclient_mock.get(f"{API_BASE}/chargestations/{sid}", side_effect=record)
+    stations = [{**STATION, "id": str(i), "name": f"Paal {i}"} for i in range(1, 5)]
+    e = MockConfigEntry(
+        domain=DOMAIN, data={"api_key": "k", "stations": stations}, options={"api_spacing": 0.05}, unique_id=DOMAIN
+    )
+    await setup(hass, e)
+    stamps.clear()
+    await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
+    assert len(stamps) == 4
+    gaps = [b - a for a, b in zip(stamps, stamps[1:], strict=False)]
+    assert min(gaps) >= 0.045
 
 
 async def test_station_pauses_after_errors_and_resumes_manually(hass: HomeAssistant, aioclient_mock):
@@ -735,7 +840,7 @@ async def test_freed_charge_point_event(hass: HomeAssistant, aioclient_mock):
     events.clear()
     await manual(DETAIL)
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await manual(freed)
     assert len(events) == 1
     data = events[0].data
@@ -782,7 +887,7 @@ async def test_old_unique_ids_are_migrated_and_open_sensor_removed(hass: HomeAss
         for key in keys:
             reg.async_get_or_create(platform, DOMAIN, f"123_{key}", config_entry=e)
     await hass.config_entries.async_setup(e.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     for platform, keys in old.items():
         for key in keys:
             assert reg.async_get_entity_id(platform, DOMAIN, f"123_{key}") is None, (platform, key)
@@ -814,12 +919,12 @@ async def test_nearest_person_distance_sensor(hass: HomeAssistant, aioclient_moc
     sensor = eid(hass, "sensor", "person_distance")
     assert hass.states.get(sensor).state == "unknown"
     hass.states.async_set("person.alice", "not_home", {"latitude": 53.0, "longitude": 6.0, "friendly_name": "Alice"})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     st = hass.states.get(sensor)
     assert float(st.state) > 50 and float(st.state) % 1 == 0  # far away: rounded to whole kilometers (state in km)
     assert st.attributes["person"] == "Alice" and st.attributes["in_zone"] is False
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     st = hass.states.get(sensor)
     assert float(st.state) == 0.01 and st.attributes["in_zone"] is True  # 13 m, rounded to 10 m = 0.01 km
 
@@ -831,12 +936,12 @@ async def test_zone_refresh_only_while_approaching(hass: HomeAssistant, aioclien
         hass.states.async_set("person.alice", "not_home", {"latitude": lat, "longitude": 4.90})
 
     at(52.3772)  # about 800 m away, inside the 1000 m zone
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert aioclient_mock.call_count == 2  # entry refresh
     await _advance(hass, freezer, 5)
     assert aioclient_mock.call_count == 2  # standing still: no refresh
     at(52.3750)  # about 555 m: getting closer
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await _advance(hass, freezer, 6)
     assert aioclient_mock.call_count == 3  # approaching since the last tick: the interval refresh happens
     await _advance(hass, freezer, 5)
@@ -1019,12 +1124,12 @@ async def test_map_marker_logo_option_and_old_tracker_cleanup(hass: HomeAssistan
     e.add_to_hass(hass)
     old = reg.async_get_or_create("device_tracker", DOMAIN, "123_location", config_entry=e)
     await hass.config_entries.async_setup(e.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert reg.async_get(old.entity_id) is None  # the old device tracker is removed
     marker = eid(hass, "sensor", "location")
     assert hass.states.get(marker).attributes["entity_picture"].endswith("station_available_2.png")
     hass.config_entries.async_update_entry(e, options={**e.options, "map_logo": False})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert "entity_picture" not in hass.states.get(eid(hass, "sensor", "location")).attributes
 
 
@@ -1086,29 +1191,29 @@ async def test_activity_filters_zone_and_fires_person_event(hass: HomeAssistant,
     # walking: ignored
     hass.states.async_set("sensor.phone_activity", "walking")
     hass.states.async_set("person.alice", "home", person)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(nearby).state == "None" and events == []
 
     # driving: counts and fires the event, also when only the activity changes (the person does not move)
     hass.states.async_set("sensor.phone_activity", "in_vehicle")
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(nearby).state == "Alice"
     assert len(events) == 1 and events[0].data["activity"] == "in_vehicle" and events[0].data["station_id"] == "123"
 
     # sensor unavailable: the person counts as before
     hass.states.async_set("person.alice", "not_home", {**coords, "latitude": 53.0, "longitude": 6.0})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     hass.states.async_set("sensor.phone_activity", "unavailable")
     hass.states.async_set("person.alice", "home", person)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(nearby).state == "Alice" and len(events) == 2
 
     # a parked car reports "still": that counts too (only walking, running and cycling are ignored)
     hass.states.async_set("person.alice", "not_home", {**coords, "latitude": 53.0, "longitude": 6.0})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     hass.states.async_set("sensor.phone_activity", "still")
     hass.states.async_set("person.alice", "home", person)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(nearby).state == "Alice" and len(events) == 3 and events[2].data["activity"] == "still"
 
 
@@ -1122,7 +1227,7 @@ async def test_stale_check_runs_in_the_event_loop(hass: HomeAssistant, aioclient
     await setup(hass, entry())
     freezer.tick(timedelta(days=2))  # the data is now stale, so the check updates the listeners
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(eid(hass, "sensor", "location")).state == "Unknown"
     assert "thread other than the event loop" not in caplog.text
 

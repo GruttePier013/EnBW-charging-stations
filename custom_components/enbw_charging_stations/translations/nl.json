@@ -589,7 +589,11 @@
     },
     "api_paused": {
       "title": "EnBW-API tijdelijk gepauzeerd",
-      "description": "Na {errors} fouten achter elkaar (of een begrenzing door EnBW) worden automatische aanroepen tijdelijk gepauzeerd en daarna met toenemende wachttijd hervat. Handmatig vernieuwen kan altijd."
+      "description": "Na {errors} fouten achter elkaar, of {recent_errors} mislukte aanvragen in korte tijd, worden automatische aanroepen tijdelijk gepauzeerd en daarna met toenemende wachttijd hervat. Handmatig vernieuwen kan blijven controleren of de API weer werkt."
+    },
+    "api_rate_limited": {
+      "title": "Begrenzing door EnBW",
+      "description": "EnBW heeft het aantal aanvragen begrensd (HTTP 429). Ongeveer {seconds} s worden er helemaal geen aanvragen gedaan, ook niet via de knop *Vernieuwen* of de vernieuw-actie; daarna gaat het vernieuwen vanzelf verder."
     }
   },
   "services": {

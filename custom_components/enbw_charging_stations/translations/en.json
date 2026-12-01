@@ -589,7 +589,11 @@
     },
     "api_paused": {
       "title": "EnBW API temporarily paused",
-      "description": "After {errors} consecutive errors (or a rate limit from EnBW) automatic calls are paused temporarily and resumed later with an increasing delay. Manual refresh always works."
+      "description": "After {errors} consecutive errors, or {recent_errors} failed requests in a short time, automatic calls are paused temporarily and resumed later with an increasing delay. A manual refresh can still check whether the API is back."
+    },
+    "api_rate_limited": {
+      "title": "EnBW rate limit",
+      "description": "EnBW limited the number of requests (HTTP 429). For about {seconds} s no requests are made at all, also not by the *Refresh* button or the refresh action; after that refreshing continues by itself."
     }
   },
   "services": {

@@ -90,6 +90,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 if ident[0] == DOMAIN
             }
             coordinators = {k: c for k, c in coordinators.items() if k in keys}
+        # all at once is fine: the API client queues the requests and spaces them out
         await asyncio.gather(*(c.async_manual_refresh() for c in coordinators.values()))
 
     hass.services.async_register(DOMAIN, SERVICE_REFRESH, refresh, schema=vol.Schema(cv.TARGET_SERVICE_FIELDS))
@@ -97,18 +98,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 def _make_outage_handler(hass: HomeAssistant, api: EnbwApi):
-    """Create/delete a repair issue when the API pauses automatic refreshes after repeated errors."""
+    """Create/delete a repair issue while the API is paused (rate limit by EnBW or repeated errors)."""
 
     def handler(outage: bool) -> None:
         if outage:
+            rate_limited = api.rate_limited
             ir.async_create_issue(
                 hass,
                 DOMAIN,
                 API_ISSUE_ID,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
-                translation_key="api_paused",
-                translation_placeholders={"errors": str(api.consecutive_errors)},
+                translation_key="api_rate_limited" if rate_limited else "api_paused",
+                translation_placeholders={
+                    "errors": str(api.consecutive_errors),
+                    "recent_errors": str(api.recent_errors),
+                    "seconds": str(round(api.blocked_for)),
+                },
             )
         else:
             ir.async_delete_issue(hass, DOMAIN, API_ISSUE_ID)
@@ -133,17 +139,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> bool
     for station in get_stations(entry):
         coordinator = StationCoordinator(hass, entry, api, station)
         coordinators[coordinator.key] = coordinator
-
-    # First refresh in parallel and without failing: a station that does not answer yet becomes
-    # 'unavailable' and recovers at the next attempt.
-    # (at most 5 at a time, so a large setup does not start with a burst of requests)
-    startup_limit = asyncio.Semaphore(5)
-
-    async def _first_refresh(coordinator: StationCoordinator) -> None:
-        async with startup_limit:
-            await coordinator.async_manual_refresh()
-
-    await asyncio.gather(*(_first_refresh(c) for c in coordinators.values()))
 
     entry.runtime_data = EnbwData(api=api, coordinators=coordinators)
 
@@ -182,6 +177,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> bool
             ent_reg.async_remove(old)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # First refresh of every station. All requests go through the client's pacing queue, so with many
+    # stations this takes a while: it runs in the background and setup does not wait for it (entities
+    # show 'unknown' until their station answered). At most 5 at a time, so no burst even without spacing.
+    startup_limit = asyncio.Semaphore(5)
+
+    async def _first_refresh(coordinator: StationCoordinator) -> None:
+        async with startup_limit:
+            await coordinator.async_manual_refresh()
+
+    async def _first_refresh_all() -> None:
+        await asyncio.gather(*(_first_refresh(c) for c in coordinators.values()))
+
+    entry.async_create_background_task(hass, _first_refresh_all(), f"{DOMAIN} first refresh")
 
     # Start proximity only after the entities restored their settings (radius, on/off)
     tracker = ProximityTracker(hass, coordinators, list(entry.options.get(CONF_PERSONS, [])))
