@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -80,7 +81,9 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.consecutive_errors = 0
         self.paused = False
         self._backoff_until = 0.0  # monotonic; automatic refreshes wait until then
-        self._auto = False
+        # single flight: concurrent refresh requests (schedule, zone, button, action) share one fetch
+        self._refresh_task: asyncio.Task[None] | None = None
+        self._manual_requested = False  # a manual request started or joined the running fetch
         # proximity (set by the tracker and the entities)
         self.proximity_radius: int = DEFAULT_PROXIMITY_RADIUS
         self.refresh_on_approach: bool = True
@@ -120,13 +123,32 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.api.blocked,
             )
             return
-        self._auto = True
-        await self.async_refresh()
+        await self._async_shared_refresh(manual=False)
 
     async def async_manual_refresh(self) -> None:
-        """Manual refresh (button, startup): bypasses pause and pacing; success resumes a paused station."""
-        self._auto = False
-        await self.async_refresh()
+        """Manual refresh (button, action, startup): bypasses the station's pause and back-off.
+
+        It is still paced by the API client and refused during an EnBW rate limit. Success resumes a
+        paused station.
+        """
+        await self._async_shared_refresh(manual=True)
+
+    async def _async_shared_refresh(self, *, manual: bool) -> None:
+        """Start a fetch, or join the one that is already running (one API call for overlapping requests).
+
+        A manual request that joins an automatic fetch upgrades it, so the 'charge point available'
+        event still fires for it. The shared task is shielded: a cancelled caller does not cancel the
+        fetch for the others. ``async_refresh`` handles errors itself, so the task always finishes.
+        """
+        task = self._refresh_task
+        if task is None or task.done():
+            self._manual_requested = manual
+            task = self._refresh_task = self.hass.async_create_task(
+                self.async_refresh(), f"{DOMAIN} refresh {self.key}"
+            )
+        elif manual:
+            self._manual_requested = True
+        await asyncio.shield(task)
 
     # ---- refresh schedule (set by the select entity)
     def set_schedule(self, key: str) -> None:
@@ -266,9 +288,8 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         self.last_fetch_monotonic = time.monotonic()
         previous = self.view
-        auto = self._auto  # a refresh that starts meanwhile must not change what this one is
         try:
-            detail = await self.api.async_detail(self.station_id, auto=auto)
+            detail = await self.api.async_detail(self.station_id, auto=not self._manual_requested)
         except EnbwAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except EnbwBlocked as err:  # API paused between the check and the call: not the station's fault
@@ -280,7 +301,8 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         view = build_view(detail, self.plugs, self.min_power)
         if view["lat"] is not None and view["lon"] is not None:
             self._live_location = (view["lat"], view["lon"])
-        self._detect_freed_points(previous, view, auto=auto)
+        # read after the fetch: a manual request that joined meanwhile counts as well
+        self._detect_freed_points(previous, view, auto=not self._manual_requested)
         return {
             "view": view,
             "raw": detail,

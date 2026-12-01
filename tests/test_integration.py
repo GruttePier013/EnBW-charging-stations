@@ -746,6 +746,84 @@ async def test_refresh_all_is_queued_not_a_burst(hass: HomeAssistant, aioclient_
     assert min(gaps) >= 0.045
 
 
+def _slow_detail(payloads: list[dict], calls: list[int], status: int = 200):
+    """aioclient_mock side effect: answers after a short delay with the next payload, counting the calls."""
+    import asyncio
+
+    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+    async def answer(method, url, data):
+        calls.append(1)
+        await asyncio.sleep(0.02)
+        payload = payloads[min(len(calls), len(payloads)) - 1]
+        return AiohttpClientMockResponse(method, url, status=status, json=payload)
+
+    return answer
+
+
+async def test_concurrent_refreshes_of_one_station_share_one_call(hass: HomeAssistant, aioclient_mock):
+    import asyncio
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    coordinator = e.runtime_data.coordinators["123"]
+    calls: list[int] = []
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DETAIL_URL, side_effect=_slow_detail([DETAIL], calls))
+    await asyncio.gather(
+        coordinator.async_auto_refresh(),  # schedule
+        coordinator.async_auto_refresh(),  # zone entry at the same moment
+        coordinator.async_manual_refresh(),  # button
+    )
+    assert len(calls) == 1
+    await coordinator.async_manual_refresh()  # after it finished, a new request fetches again
+    assert len(calls) == 2
+
+
+async def test_manual_request_joining_an_automatic_fetch_still_fires_the_event(hass: HomeAssistant, aioclient_mock):
+    import asyncio
+
+    from pytest_homeassistant_custom_component.common import async_capture_events
+
+    from custom_components.enbw_charging_stations.const import EVENT_CHARGE_POINT_AVAILABLE
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    coordinator = e.runtime_data.coordinators["123"]
+    events = async_capture_events(hass, EVENT_CHARGE_POINT_AVAILABLE)
+    points = DETAIL["chargePoints"]
+    freed = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "AVAILABLE"}, *points[2:]]}
+    calls: list[int] = []
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DETAIL_URL, side_effect=_slow_detail([freed], calls))
+    auto = hass.async_create_task(coordinator.async_auto_refresh())
+    await asyncio.sleep(0)  # the automatic fetch is running
+    await coordinator.async_manual_refresh()  # the button is pressed meanwhile
+    await auto
+    await hass.async_block_till_done()
+    assert len(calls) == 1 and len(events) == 1
+
+
+async def test_failed_refresh_does_not_block_the_next_one(hass: HomeAssistant, aioclient_mock):
+    import asyncio
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    coordinator = e.runtime_data.coordinators["123"]
+    calls: list[int] = []
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DETAIL_URL, side_effect=_slow_detail([{}], calls, status=500))
+    await asyncio.gather(coordinator.async_manual_refresh(), coordinator.async_manual_refresh())
+    assert len(calls) == 1 and not coordinator.last_update_success
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await coordinator.async_manual_refresh()
+    assert coordinator.last_update_success
+
+
 async def test_station_pauses_after_errors_and_resumes_manually(hass: HomeAssistant, aioclient_mock):
     from homeassistant.helpers import issue_registry as ir
 
