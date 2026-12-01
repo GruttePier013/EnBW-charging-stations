@@ -147,3 +147,23 @@ def test_list_label_and_distance_format():
     assert list_label("Hoofdlaan 1, Amsterdam") == "Hoofdlaan 1, Amsterdam"
     assert format_distance(140.4) == "140m"
     assert format_distance(1234) == "1,2km"
+
+
+def test_unknown_status_is_occupied_logged_once_and_listed(caplog):
+    from custom_components.enbw_charging_stations import parser
+
+    parser._UNRECOGNIZED.clear()
+    for raw in ("OCCUPIED", "CHARGING", "Reserved", "AVAILABLE", None):  # known: nothing logged
+        parser.map_status(raw)
+    assert "Unknown charge point status" not in caplog.text and parser.unrecognized_statuses() == []
+
+    for _ in range(3):
+        assert parser.map_status("PREPARING_V2") == "occupied"  # never shown as free
+    assert caplog.text.count("Unknown charge point status") == 1  # no log spam
+    assert parser.unrecognized_statuses() == ["PREPARING_V2"]
+
+    view = parser.build_view({"chargePoints": [{"evseId": "A", "status": "PREPARING_V2"}]})
+    point = view["all_points"][0]
+    assert point["status"] == "occupied" and point["status_raw"] == "PREPARING_V2"
+    assert point["status_recognized"] is False and view["free"] == 0
+    parser._UNRECOGNIZED.clear()

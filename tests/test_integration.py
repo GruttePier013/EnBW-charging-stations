@@ -1047,6 +1047,7 @@ async def test_diagnostics_redacts_key_and_includes_raw_response(hass: HomeAssis
     station = diag["stations"]["123"]
     assert station["raw_response"]["stationId"] == 123 and station["health"]["paused"] is False
     assert station["settings"]["zone_interval_min"] == 5 and "api" in diag
+    assert diag["api"]["rate_limited"] is False and isinstance(diag["unrecognized_statuses"], list)
     device = station_device(hass, e)
     assert (await async_get_device_diagnostics(hass, e, device))["raw_response"]["stationId"] == 123
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
 
 # Internal charge point statuses are English; display text is translated elsewhere.
 STATUS_MAP = {
@@ -22,7 +25,20 @@ STATUS_MAP = {
     "UNAVAILABLE": "out_of_service",
     "MAINTENANCE": "out_of_service",
     "REMOVED": "out_of_service",
+    # In use
+    "OCCUPIED": "occupied",
+    "CHARGING": "occupied",
+    "RESERVED": "occupied",
+    "BUSY": "occupied",
+    "IN_USE": "occupied",
 }
+# Raw statuses that are not in STATUS_MAP; logged once each (a new value usually means the API changed).
+_UNRECOGNIZED: set[str] = set()
+
+
+def unrecognized_statuses() -> list[str]:
+    """Raw statuses seen since Home Assistant started that the integration does not know (for diagnostics)."""
+    return sorted(_UNRECOGNIZED)
 
 
 def normalize_plug(name: Any) -> str:
@@ -30,10 +46,25 @@ def normalize_plug(name: Any) -> str:
     return re.sub(r"^Typ(?=\s|\d|$)", "Type", str(name or "").strip())
 
 
+def status_key(raw: Any) -> str:
+    return re.sub(r"[\s\-]+", "_", str(raw or "UNKNOWN").strip().upper())
+
+
 def map_status(raw: Any) -> str:
-    """Anything that is not available/out of service/unknown counts as occupied (like the EnBW map)."""
-    key = re.sub(r"[\s\-]+", "_", str(raw or "UNKNOWN").strip().upper())
-    return STATUS_MAP.get(key, "occupied")
+    """Internal status of a charge point.
+
+    A status the integration does not know counts as occupied, like on the EnBW map: never shown as
+    free. It is logged once per value and listed in the diagnostics, so a change of the API shows up.
+    """
+    key = status_key(raw)
+    if key in STATUS_MAP:
+        return STATUS_MAP[key]
+    if key not in _UNRECOGNIZED:
+        _UNRECOGNIZED.add(key)
+        _LOGGER.warning(
+            "Unknown charge point status %r from EnBW, treated as occupied; please report it if it persists", raw
+        )
+    return "occupied"
 
 
 _POSTCODE = re.compile(r"\b\d{4}\s?[A-Za-z]{2}\b|\b\d{5}\b(?=\s+[A-ZÄÖÜ])")
@@ -124,6 +155,7 @@ def build_view(detail: dict[str, Any], plugs: list[str] | None = None, min_power
                 "evse": p.get("evseId"),
                 "status": map_status(p.get("status")),
                 "status_raw": p.get("status"),
+                "status_recognized": status_key(p.get("status")) in STATUS_MAP,
                 "connectors": [normalize_plug(c.get("plugTypeName")) for c in conns],
                 "power_kw": power,
                 "cable_attached": any(c.get("cableAttached") for c in conns),

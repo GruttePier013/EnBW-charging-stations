@@ -15,6 +15,7 @@ from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import CONF_API_KEY, CONF_LAT_OVERRIDE, CONF_LON_OVERRIDE, CONF_PERSONS, DOMAIN
 from .coordinator import EnbwConfigEntry, StationCoordinator
+from .parser import unrecognized_statuses
 
 TO_REDACT = {
     CONF_API_KEY,
@@ -75,10 +76,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: EnbwCon
         "entry": async_redact_data({"data": dict(entry.data), "options": dict(entry.options)}, TO_REDACT),
         "api": {
             "consecutive_errors": data.api.consecutive_errors,
+            "recent_errors": data.api.recent_errors,
             "outage": data.api.outage,
+            "rate_limited": data.api.rate_limited,
             "paused_for_s": round(data.api.blocked_for),
             "auth_failed": data.api.auth_failed,
         },
+        "unrecognized_statuses": unrecognized_statuses(),
         "stations": {key: _station_diagnostics(c) for key, c in data.coordinators.items()},
     }
 
