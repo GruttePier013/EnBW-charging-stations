@@ -585,7 +585,7 @@
   "issues": {
     "station_paused": {
       "title": "Station paused",
-      "description": "Automatic refreshing of **{name}** is paused after {errors} consecutive errors. Press the station's *Refresh* button to try again; on success automatic refreshing resumes."
+      "description": "Automatic refreshing of **{name}** is paused after {errors} consecutive errors. The station is retried automatically every {minutes} minutes, or press its *Refresh* button to try now; on success automatic refreshing resumes."
     },
     "api_paused": {
       "title": "EnBW API temporarily paused",

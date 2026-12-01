@@ -850,6 +850,60 @@ async def test_station_pauses_after_errors_and_resumes_manually(hass: HomeAssist
     assert hass.states.get(eid(hass, "binary_sensor", "error_paused")).state == "off"
 
 
+async def test_paused_station_is_retried_hourly_and_recovers(hass: HomeAssistant, aioclient_mock, freezer):
+    from homeassistant.helpers import issue_registry as ir
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry(max_errors=2)
+    await setup(hass, e)
+    coordinator = e.runtime_data.coordinators["123"]
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DETAIL_URL, status=500)
+    await coordinator.async_manual_refresh()
+    await coordinator.async_manual_refresh()
+    assert coordinator.paused
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "station_paused_123")
+    assert issue.translation_placeholders["minutes"] == "60"
+
+    calls = aioclient_mock.call_count
+    await _advance(hass, freezer, 30)
+    assert aioclient_mock.call_count == calls  # not yet
+    await _advance(hass, freezer, 31)
+    assert aioclient_mock.call_count == calls + 1  # first retry, still failing: stays paused
+    assert coordinator.paused and coordinator.consecutive_errors == 3
+
+    import time
+
+    e.runtime_data.api._blocked_until = time.monotonic() + 10 * 3600  # whole API paused: the retry waits too
+    calls = aioclient_mock.call_count
+    await _advance(hass, freezer, 60)
+    assert aioclient_mock.call_count == calls
+
+    e.runtime_data.api._blocked_until = 0.0
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await _advance(hass, freezer, 60)
+    assert aioclient_mock.call_count == 1 and not coordinator.paused and coordinator.consecutive_errors == 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "station_paused_123") is None
+    await _advance(hass, freezer, 120)
+    assert aioclient_mock.call_count == 1  # resumed: no more hourly retries (schedule is 'never')
+
+
+async def test_success_of_one_station_keeps_the_error_state_of_another(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(f"{API_BASE}/chargestations/1", json=DETAIL)
+    aioclient_mock.get(f"{API_BASE}/chargestations/2", status=500)
+    stations = [{**STATION, "id": str(i), "name": f"Paal {i}"} for i in (1, 2)]
+    e = MockConfigEntry(
+        domain=DOMAIN, data={"api_key": "k", "stations": stations}, options={"max_errors": 5}, unique_id=DOMAIN
+    )
+    await setup(hass, e)
+    a, b = e.runtime_data.coordinators["1"], e.runtime_data.coordinators["2"]
+    await b.async_manual_refresh()
+    await a.async_manual_refresh()
+    assert a.consecutive_errors == 0 and b.consecutive_errors == 2 and b.backoff_remaining > 0
+    assert e.runtime_data.api.consecutive_errors == 0  # the API itself answered fine for station 1
+
+
 async def test_station_backs_off_after_an_error(hass: HomeAssistant, aioclient_mock):
     aioclient_mock.get(DETAIL_URL, json=DETAIL)
     e = entry()

@@ -31,6 +31,7 @@ from .const import (
     MIN_APPROACH_REFRESH_GAP,
     STATION_BACKOFF_BASE,
     STATION_BACKOFF_MAX,
+    STATION_PROBE_MIN,
 )
 from .defaults import get_protection
 from .parser import build_view
@@ -84,6 +85,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # single flight: concurrent refresh requests (schedule, zone, button, action) share one fetch
         self._refresh_task: asyncio.Task[None] | None = None
         self._manual_requested = False  # a manual request started or joined the running fetch
+        self._unsub_probe: CALLBACK_TYPE | None = None  # hourly retry while the station is paused
         # proximity (set by the tracker and the entities)
         self.proximity_radius: int = DEFAULT_PROXIMITY_RADIUS
         self.refresh_on_approach: bool = True
@@ -282,6 +284,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_shutdown(self) -> None:
         self._cancel_schedule()
         self._visit_end()
+        self._cancel("_unsub_probe")
         await super().async_shutdown()
 
     # ---- fetching
@@ -318,9 +321,10 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.consecutive_errors >= self.max_errors and not self.paused:
             self.paused = True
             _LOGGER.warning(
-                "Station %s paused after %d consecutive errors; press Refresh to try again",
+                "Station %s paused after %d consecutive errors; retried every %d min, or press Refresh",
                 self.key,
                 self.consecutive_errors,
+                STATION_PROBE_MIN,
             )
             ir.async_create_issue(
                 self.hass,
@@ -329,7 +333,14 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="station_paused",
-                translation_placeholders={"name": self.station["name"], "errors": str(self.consecutive_errors)},
+                translation_placeholders={
+                    "name": self.station["name"],
+                    "errors": str(self.consecutive_errors),
+                    "minutes": str(STATION_PROBE_MIN),
+                },
+            )
+            self._unsub_probe = async_track_time_interval(
+                self.hass, self._async_probe, timedelta(minutes=STATION_PROBE_MIN)
             )
         # the base class only notifies listeners on a state change; the error counters changed too
         self.async_update_listeners()
@@ -339,8 +350,20 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._backoff_until = 0.0
         if self.paused:
             self.paused = False
+            self._cancel("_unsub_probe")
             ir.async_delete_issue(self.hass, DOMAIN, issue_id(self.key))
             _LOGGER.info("Station %s is working again", self.key)
+
+    async def _async_probe(self, _now: datetime) -> None:
+        """Hourly retry of a paused station, so it recovers by itself once the cause is gone.
+
+        Counts as automatic (no 'charge point available' event) and is skipped while the whole API is
+        paused. A failure keeps the station paused; a success resumes it.
+        """
+        if not self.paused or self.api.blocked:
+            return
+        _LOGGER.debug("Paused station %s: trying again", self.key)
+        await self._async_shared_refresh(manual=False)
 
     # ---- events
     def _person_names(self) -> list[str]:

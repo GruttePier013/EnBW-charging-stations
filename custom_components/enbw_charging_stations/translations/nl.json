@@ -585,7 +585,7 @@
   "issues": {
     "station_paused": {
       "title": "Laadpaal gepauzeerd",
-      "description": "Automatisch vernieuwen van **{name}** is gepauzeerd na {errors} fouten achter elkaar. Druk op de knop *Vernieuwen* van de laadpaal om het opnieuw te proberen; bij succes wordt het automatisch vernieuwen hervat."
+      "description": "Automatisch vernieuwen van **{name}** is gepauzeerd na {errors} fouten achter elkaar. De laadpaal wordt elke {minutes} minuten automatisch opnieuw geprobeerd, of druk op de knop *Vernieuwen* om het nu te proberen; bij succes wordt het automatisch vernieuwen hervat."
     },
     "api_paused": {
       "title": "EnBW-API tijdelijk gepauzeerd",
