@@ -344,8 +344,8 @@
             "description": "Pauses automatic refreshing after repeated errors so EnBW is not hammered. Manual refresh (button) always works and resumes a paused station.",
             "data": {
               "max_errors": "Pause a station after this many consecutive errors",
-              "api_max_errors": "Pause all automatic calls after this many consecutive API errors",
-              "api_spacing": "Wait between automatic API calls (seconds)"
+              "api_max_errors": "Pause all automatic calls after this many API errors (in a row, or within the last twice as many calls)",
+              "api_spacing": "Wait between API calls, also manual ones (seconds)"
             }
           }
         }
@@ -585,17 +585,26 @@
   "issues": {
     "station_paused": {
       "title": "Station paused",
-      "description": "Automatic refreshing of **{name}** is paused after {errors} consecutive errors. Press the station's *Refresh* button to try again; on success automatic refreshing resumes."
+      "description": "Automatic refreshing of **{name}** is paused after {errors} consecutive errors. The station is retried automatically every {minutes} minutes, or press its *Refresh* button to try now; on success automatic refreshing resumes."
     },
     "api_paused": {
       "title": "EnBW API temporarily paused",
-      "description": "After {errors} consecutive errors (or a rate limit from EnBW) automatic calls are paused temporarily and resumed later with an increasing delay. Manual refresh always works."
+      "description": "After {errors} consecutive errors, or {recent_errors} failed requests in a short time, automatic calls are paused temporarily and resumed later with an increasing delay. A manual refresh can still check whether the API is back."
+    },
+    "api_rate_limited": {
+      "title": "EnBW rate limit",
+      "description": "EnBW limited the number of requests (HTTP 429). For about {seconds} s no requests are made at all, also not by the *Refresh* button or the refresh action; after that refreshing continues by itself."
     }
   },
   "services": {
     "refresh": {
       "name": "Refresh charging stations",
       "description": "Fetches the current status right now. Without a target all stations are refreshed; pick devices or entities to refresh only those stations (also resumes paused stations)."
+    }
+  },
+  "exceptions": {
+    "rate_limited": {
+      "message": "EnBW is limiting the number of requests. Try again in about {seconds} seconds."
     }
   }
 }

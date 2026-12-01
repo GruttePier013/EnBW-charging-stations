@@ -1,19 +1,31 @@
 """Async client for the EnBW e-mobility public API (+ PDOK geocoder).
 
-Automatic calls (``auto=True``) are spread out (``spacing`` seconds between calls, even when many
-stations share the same schedule) and protected by a circuit breaker: after too many consecutive
-errors, or an HTTP 429, automatic calls are paused with an increasing delay. Manual calls and
-config flow calls bypass pacing and the pause (but still update the health counters).
+Traffic control, per client instance:
+
+- **Pacing:** every HTTP request, automatic or manual, waits its turn so requests are at least
+  ``spacing`` seconds apart. A refresh of all stations becomes a calm queue, never a burst.
+- **Rate limit:** after an HTTP 429 *every* request is refused until ``Retry-After`` (seconds or an
+  HTTP date) has passed. A manual refresh cannot bypass it, and a success does not clear it.
+- **Circuit breaker:** after ``max_errors`` consecutive errors, or as many errors within the last
+  ``2 × max_errors`` requests (an API that keeps flapping), automatic calls pause with an increasing
+  delay. A manual call may still go through to check whether the API is back; a success closes the
+  breaker.
+
+The config flow uses its own instance without spacing, so searching stays fast.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import re
 import time
+from collections import deque
 from collections.abc import Callable
+from datetime import UTC, datetime
 from difflib import SequenceMatcher
+from email.utils import parsedate_to_datetime
 from math import atan2, cos, degrees, radians, sin, sqrt
 from typing import Any
 
@@ -49,7 +61,25 @@ class EnbwNotFound(EnbwApiError):
 
 
 class EnbwBlocked(EnbwApiError):
-    """Automatic call skipped because the API is paused (circuit open or key rejected)."""
+    """Call skipped because the API is paused (rate limit, circuit open or key rejected)."""
+
+
+def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:
+    """Seconds to wait from a ``Retry-After`` header: delay in seconds or an HTTP date; None when unusable."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        return max(float(value), 0.0)
+    except ValueError:
+        pass
+    try:
+        moment = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max((moment - (now or datetime.now(UTC))).total_seconds(), 0.0)
 
 
 class AddressNotFound(Exception):
@@ -86,7 +116,10 @@ class EnbwApi:
         self._pace_lock = asyncio.Lock()
         self._last_call = 0.0
         self.consecutive_errors = 0
-        self._blocked_until = 0.0
+        self._recent: deque[bool] = deque(maxlen=2 * max(max_errors, 1))  # True = failed request
+        self._trips = 0  # times the breaker opened without the API recovering in between
+        self._blocked_until = 0.0  # circuit breaker (automatic calls only)
+        self._rate_limited_until = 0.0  # HTTP 429 (all calls)
         self.auth_failed = False
         self._was_outage = False
         # called with True/False when the API outage state changes (used for repair issues)
@@ -94,18 +127,28 @@ class EnbwApi:
 
     # ---- health
     @property
+    def rate_limited(self) -> bool:
+        """True while EnBW's rate limit (HTTP 429) is in force: no request at all is made."""
+        return time.monotonic() < self._rate_limited_until
+
+    @property
     def outage(self) -> bool:
-        """True while automatic calls are paused because of repeated API errors."""
-        return time.monotonic() < self._blocked_until
+        """True while automatic calls are paused (repeated API errors or a rate limit)."""
+        return time.monotonic() < max(self._blocked_until, self._rate_limited_until)
 
     @property
     def blocked(self) -> bool:
-        """True when automatic calls must not be made (outage or rejected key)."""
+        """True when automatic calls must not be made (outage, rate limit or rejected key)."""
         return self.auth_failed or self.outage
 
     @property
     def blocked_for(self) -> float:
-        return max(self._blocked_until - time.monotonic(), 0.0)
+        return max(max(self._blocked_until, self._rate_limited_until) - time.monotonic(), 0.0)
+
+    @property
+    def recent_errors(self) -> int:
+        """Failed requests within the sliding window of the last ``2 × max_errors`` requests."""
+        return sum(self._recent)
 
     def _notify(self) -> None:
         outage = self.outage
@@ -115,20 +158,34 @@ class EnbwApi:
                 self.on_outage_change(outage)
 
     def _record_success(self) -> None:
+        """The API answered sensibly: close the breaker. A running rate limit stays in force."""
         self.consecutive_errors = 0
+        self._recent.append(False)
         self._blocked_until = 0.0
+        if self.recent_errors < self._max_errors:
+            self._trips = 0
         self._notify()
 
     def _record_failure(self, retry_after: float | None = None) -> None:
         self.consecutive_errors += 1
-        wait = 0.0
+        self._recent.append(True)
+        now = time.monotonic()
         if retry_after is not None:
             wait = min(retry_after, API_BACKOFF_MAX)
-        elif self.consecutive_errors >= self._max_errors:
-            wait = min(API_BACKOFF_BASE * 2 ** (self.consecutive_errors - self._max_errors), API_BACKOFF_MAX)
-        if wait:
-            self._blocked_until = max(self._blocked_until, time.monotonic() + wait)
-            _LOGGER.warning("EnBW API paused for %d s after %d consecutive errors", wait, self.consecutive_errors)
+            self._rate_limited_until = max(self._rate_limited_until, now + wait)
+            _LOGGER.warning("EnBW rate limit (HTTP 429): all calls wait %d s", wait)
+        elif self.consecutive_errors >= self._max_errors or self.recent_errors >= self._max_errors:
+            self._trips += 1
+            wait = min(API_BACKOFF_BASE * 2 ** (self._trips - 1), API_BACKOFF_MAX)
+            wait *= random.uniform(1.0, 1.1)  # jitter: many installations do not resume in lockstep
+            self._blocked_until = max(self._blocked_until, now + wait)
+            _LOGGER.warning(
+                "EnBW API paused for %d s (%d consecutive errors, %d of the last %d requests failed)",
+                wait,
+                self.consecutive_errors,
+                self.recent_errors,
+                len(self._recent),
+            )
         self._notify()
 
     # ---- pacing
@@ -150,17 +207,21 @@ class EnbwApi:
             "Ocp-Apim-Subscription-Key": self._api_key,
         }
 
-    def _raise_if_blocked(self) -> None:
+    def _raise_if_blocked(self, auto: bool) -> None:
+        if self.rate_limited:  # applies to manual calls too
+            raise EnbwBlocked(f"Rate limited by EnBW for another {self._rate_limited_until - time.monotonic():.0f} s")
+        if not auto:
+            return
         if self.auth_failed:
             raise EnbwBlocked("API key rejected")
         if self.outage:
             raise EnbwBlocked(f"API paused for another {self.blocked_for:.0f} s")
 
     async def _get(self, path: str, params: dict[str, Any] | None = None, *, auto: bool = False) -> Any:
-        if auto:
-            self._raise_if_blocked()
-            await self._pace()
-            self._raise_if_blocked()  # the state may have changed while waiting
+        """One GET request. Always paced and refused during a rate limit; ``auto`` also honours the breaker."""
+        self._raise_if_blocked(auto)
+        await self._pace()
+        self._raise_if_blocked(auto)  # the state may have changed while waiting in the queue
         try:
             async with self.session.get(
                 f"{API_BASE}/{path}",
@@ -175,8 +236,8 @@ class EnbwApi:
                     self._record_success()  # a valid answer: the API itself is healthy
                     raise EnbwNotFound(path)
                 if r.status == 429:
-                    retry = r.headers.get("Retry-After", "")
-                    self._record_failure(float(retry) if retry.isdigit() else RATE_LIMIT_DEFAULT_WAIT)
+                    retry = parse_retry_after(r.headers.get("Retry-After"))
+                    self._record_failure(RATE_LIMIT_DEFAULT_WAIT if retry is None else max(retry, 1.0))
                     raise EnbwApiError("Rate limited by EnBW (HTTP 429)")
                 if r.status >= 500:
                     self._record_failure()

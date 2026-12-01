@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.1.0
+Calmer and more predictable API traffic, and better diagnosis.
+
+### Changed
+- **Every API call is spaced out**, also manual refreshes, *Refresh all*, the `refresh` action and the
+  first refresh after a restart. Many stations form a queue instead of a burst of requests.
+- **EnBW rate limits are respected by everything:** after an HTTP 429 no call is made at all until
+  `Retry-After` has passed (now also understood as a date), not even by the *Refresh* button. A later
+  success no longer cancels the wait. *Repairs* shows a separate *EnBW rate limit* notice, a button press
+  or the `refresh` action shows how long to wait, and the last data stays visible.
+- **Flapping API:** besides X errors in a row, X failed calls among the last 2·X also pause automatic
+  calls, with a longer pause (plus a little random spread) each time it happens again.
+- **One call per station:** refresh requests that overlap (schedule, zone entry, button, action) share
+  one call. A button press during an automatic refresh still fires the *charge point available* event.
+- **Paused stations recover by themselves:** they are retried every 60 minutes (not while the whole API is
+  paused) and resume on success; the *Refresh* button still works immediately.
+- **Unknown charge point statuses** still count as occupied, but each new one is logged once and listed
+  under `unrecognized_statuses` in the diagnostics; charge points carry `status_recognized`.
+  `OCCUPIED`, `CHARGING`, `RESERVED`, `BUSY` and `IN_USE` are recognised explicitly.
+- **Proximity** reads the person positions once per state change and looks up each person's Companion
+  app activity at most once, instead of once per station.
+- The first refresh after setup runs in the background, so a long queue does not delay Home Assistant's
+  startup; entities show *unknown* until their station has answered.
+- Diagnostics show `recent_errors` and `rate_limited` for the API.
+
+### Upgrading
+Update via HACS and restart Home Assistant. Settings and entities stay. With many stations the *Refresh
+all* action now takes about *number of stations × spacing* seconds.
+
 ## 1.0.0
 First release of the repository with a clean history. It contains everything the earlier 0.x development
 versions could do.

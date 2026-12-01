@@ -75,6 +75,7 @@ DEFAULT_API_MAX_ERRORS = 10  # across the whole API
 DEFAULT_API_SPACING = 3.0  # seconds between automatic API calls (spreads many stations)
 STATION_BACKOFF_BASE = 60  # seconds; doubles per consecutive error, capped below
 STATION_BACKOFF_MAX = 900
+STATION_PROBE_MIN = 60  # minutes between automatic retries of a paused station
 API_BACKOFF_BASE = 60
 API_BACKOFF_MAX = 1800
 RATE_LIMIT_DEFAULT_WAIT = 300  # seconds to wait after HTTP 429 without Retry-After

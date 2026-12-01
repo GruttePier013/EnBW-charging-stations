@@ -344,8 +344,8 @@
             "description": "Pauzeert automatisch vernieuwen na herhaalde fouten, zodat EnBW niet onnodig wordt belast. Handmatig vernieuwen (knop) werkt altijd en hervat een gepauzeerde laadpaal.",
             "data": {
               "max_errors": "Laadpaal pauzeren na aantal fouten achter elkaar",
-              "api_max_errors": "Alle automatische aanroepen pauzeren na aantal API-fouten achter elkaar",
-              "api_spacing": "Wachttijd tussen automatische API-aanroepen (seconden)"
+              "api_max_errors": "Alle automatische aanroepen pauzeren na aantal API-fouten (achter elkaar, of binnen de laatste twee keer zoveel aanroepen)",
+              "api_spacing": "Wachttijd tussen API-aanroepen, ook handmatige (seconden)"
             }
           }
         }
@@ -585,17 +585,26 @@
   "issues": {
     "station_paused": {
       "title": "Laadpaal gepauzeerd",
-      "description": "Automatisch vernieuwen van **{name}** is gepauzeerd na {errors} fouten achter elkaar. Druk op de knop *Vernieuwen* van de laadpaal om het opnieuw te proberen; bij succes wordt het automatisch vernieuwen hervat."
+      "description": "Automatisch vernieuwen van **{name}** is gepauzeerd na {errors} fouten achter elkaar. De laadpaal wordt elke {minutes} minuten automatisch opnieuw geprobeerd, of druk op de knop *Vernieuwen* om het nu te proberen; bij succes wordt het automatisch vernieuwen hervat."
     },
     "api_paused": {
       "title": "EnBW-API tijdelijk gepauzeerd",
-      "description": "Na {errors} fouten achter elkaar (of een begrenzing door EnBW) worden automatische aanroepen tijdelijk gepauzeerd en daarna met toenemende wachttijd hervat. Handmatig vernieuwen kan altijd."
+      "description": "Na {errors} fouten achter elkaar, of {recent_errors} mislukte aanvragen in korte tijd, worden automatische aanroepen tijdelijk gepauzeerd en daarna met toenemende wachttijd hervat. Handmatig vernieuwen kan blijven controleren of de API weer werkt."
+    },
+    "api_rate_limited": {
+      "title": "Begrenzing door EnBW",
+      "description": "EnBW heeft het aantal aanvragen begrensd (HTTP 429). Ongeveer {seconds} s worden er helemaal geen aanvragen gedaan, ook niet via de knop *Vernieuwen* of de vernieuw-actie; daarna gaat het vernieuwen vanzelf verder."
     }
   },
   "services": {
     "refresh": {
       "name": "Laadpalen vernieuwen",
       "description": "Haalt direct de actuele status op. Zonder doel worden alle laadpalen ververst; kies apparaten of entiteiten om alleen die laadpalen te verversen (hervat ook gepauzeerde laadpalen)."
+    }
+  },
+  "exceptions": {
+    "rate_limited": {
+      "message": "EnBW begrenst het aantal aanvragen. Probeer het over ongeveer {seconds} seconden opnieuw."
     }
   }
 }

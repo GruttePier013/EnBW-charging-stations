@@ -247,10 +247,18 @@ actions:
 
 - **Per station:** after an error the integration waits longer each time (up to 15 min). After X errors
   in a row (default 5) the station is paused, with a notice under *Repairs*.
-- **Whole API:** after X errors in a row (default 10) or an HTTP 429, all automatic calls pause
-  temporarily (`Retry-After` is respected).
-- **Spreading:** automatic calls are at least N seconds apart (default 3 s).
-- The *Refresh* button and the `enbw_charging_stations.refresh` action bypass a pause, and resume on success.
+  A paused station is retried automatically every 60 minutes and resumes on success.
+- **Whole API:** after X errors in a row (default 10), or X failed calls among the last 2·X, all automatic
+  calls pause temporarily, with a longer pause each time it happens again.
+- **Rate limit (HTTP 429):** no calls at all, also not manual ones, until EnBW's `Retry-After` has passed
+  (seconds or a date; 5 minutes when missing, at most 30 minutes).
+- **Spreading:** every API call, automatic or manual, waits until at least N seconds (default 3 s) have
+  passed since the previous one. *Refresh all* and a refresh after a restart form a queue, not a burst.
+- **One call per station:** when a schedule, a zone entry and the button ask for the same station at the
+  same moment, they share one call.
+- The *Refresh* button and the `enbw_charging_stations.refresh` action bypass a station's pause and
+  back-off, and the API pause after errors (to check whether it works again), and resume on success. They
+  do not bypass the spreading or an EnBW rate limit.
 
 Everything is adjustable under *Configure → Settings*.
 
@@ -259,7 +267,8 @@ Everything is adjustable under *Configure → Settings*.
 | Repair | When |
 |---|---|
 | **Station paused** | a station hit the error limit |
-| **API paused** | too many errors in a row or HTTP 429 |
+| **API paused** | too many errors in a row or in a short time |
+| **EnBW rate limit** | EnBW answered HTTP 429; all calls wait |
 
 **Stale data:** if the last successful update is older than 1 day (for example with schedule *Never*),
 *Availability (visual)* shows ⚫ and the map marker becomes a grey question mark.
@@ -285,7 +294,8 @@ logger:
 | Nothing refreshes | The schedule is *Never* by default. Is *Refresh in zone* on, is a person selected under *Configure*, and does the person have a location? |
 | Refreshes stop while still at the station | *Stop zone refresh after* is reached (default 30 min). Choose a longer time or *Unlimited*. |
 | Status seems wrong | Download diagnostics and compare with the raw API answer. |
-| Station paused | See *Repairs*. Press *Refresh* to resume after fixing the cause. |
+| Station paused | See *Repairs*. It is retried every hour; press *Refresh* to try now. |
+| Refresh button does nothing | An EnBW rate limit may be active (see *Repairs*); it ends by itself. |
 
 ## FAQ
 
@@ -297,7 +307,9 @@ The API is undocumented. Calling it only when it matters (button, presence, your
 
 **How are unknown statuses counted?**
 Statuses that indicate a defect (`OUT_OF_SERVICE`, `INOPERATIVE`, `FAULTED`, …) count as *out of
-service*; other unknown statuses count as occupied.
+service*; `UNKNOWN` counts as unknown. A status the integration does not know at all counts as occupied
+(never as free), is logged once as a warning and is listed under `unrecognized_statuses` in the
+diagnostics. Please open an issue when you see one.
 
 **Does it work outside the Netherlands?**
 Any station on the EnBW map can be added. The address search uses the Dutch PDOK service, but
