@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+Hotfix: `status_changed_at` was empty on most charge points.
+
+### Fixed
+- **`status_changed_at` now uses the time EnBW reports.** Every charge point in the EnBW answer carries
+  `state.updatedAt` (the moment it got its current status); that is now the source. Before, the attribute
+  stayed empty until a refresh happened to see a change, and again after a restart when the status had
+  changed in the meantime. Without that field the old behaviour (moment a refresh first saw the change,
+  restored after a restart) remains as a fallback.
+
 ## 1.2.0
 A station that EnBW no longer knows, or a moved API, is now reported clearly; every station shows its
 operator, every charge point shows since when its status holds, and the documentation was rewritten.

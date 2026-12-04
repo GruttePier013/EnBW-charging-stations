@@ -23,7 +23,7 @@ markers en een melding zodra er plek komt. Reken op 10 tot 15 minuten.
 - 🚶 **Companion-app bewust:** lopen, hardlopen en fietsen tellen niet als "onderweg".
 - 🔔 **Gebeurtenissen** als een handmatige verversing laat zien dat een laadpunt vrij is geworden, en als een persoon een zone binnenkomt.
 - 🏢 **Wie beheert hem:** de exploitant van elke laadpaal, als diagnose-sensor en op de kaartmarker.
-- 🕒 **Sinds wanneer:** elk laadpunt toont wanneer een verversing zijn status voor het laatst zag veranderen (`status_changed_at`).
+- 🕒 **Sinds wanneer:** elk laadpunt toont sinds wanneer het zijn huidige status heeft (`status_changed_at`, het tijdstip dat EnBW zelf opgeeft).
 - 🛡️ **Zuinig voor de API:** elke aanroep wordt gespreid, met back-off per laadpaal, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
 - 🩺 **Reparaties, log en diagnostiek:** een laadpaal die EnBW niet meer kent, een verhuisde of gewijzigde EnBW-API,
   gepauzeerde laadpalen en begrenzing staan onder *Reparaties* en in het log; de diagnostiek bevat het ruwe
@@ -185,7 +185,7 @@ de id's zijn altijd Engels.
 | **Beschikbare laadpunten** (`points_available`) | aantal vrije laadpunten, voor automatiseringen en grafieken |
 | **Beschikbaarheid (visueel)** (`availability_visual`) | één icoon per laadpunt, bijv. `🅿️/⛔`: 🅿️ vrij, ⛔ bezet of gesloten, ⚫ storing, onbekend of verouderd |
 | **Beschikbaar** (`availability`) | aan zodra minstens één laadpunt vrij is |
-| **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is wanneer een verversing de status voor het laatst zag veranderen (leeg tot er een verandering is gezien, blijft na een herstart bewaard zolang de status gelijk is) |
+| **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is het tijdstip dat EnBW opgeeft voor de huidige status (stuurt EnBW dat niet mee, dan het moment dat een verversing de verandering zag; tot dan leeg) |
 | **Laadpunt vrijgekomen** (`event`) | gebeurtenis-entiteit, zie stap 9 |
 | **Personen nabij** (`person_nearby`), **Zone radius** (`zone_radius`) | wie er in de zone is, en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |

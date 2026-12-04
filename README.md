@@ -52,7 +52,7 @@
 - 🚶 **Companion app aware:** walking, running and cycling don't count as "on the way".
 - 🔔 **Events** when a manual refresh shows that a charge point became free, and when a person enters a zone.
 - 🏢 **Who runs it:** the operator of every station, as a diagnostic sensor and on the map marker.
-- 🕒 **Since when:** every charge point shows when a refresh last saw its status change (`status_changed_at`).
+- 🕒 **Since when:** every charge point shows since when it has its current status (`status_changed_at`, taken from the time EnBW reports).
 - 🛡️ **Gentle on the API:** every call is spaced out, with back-off per station, a global pause on repeated
   errors, and full respect for HTTP 429 rate limits.
 - 🩺 **Repairs, log and diagnostics:** a station that EnBW no longer knows, a moved or changed EnBW API,
@@ -226,7 +226,7 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 | **Available charge points** (`points_available`) | number of free charge points (for automations and graphs) |
 | **Availability (visual)** (`availability_visual`) | one icon per charge point, e.g. `🅿️/⛔`: 🅿️ free, ⛔ occupied or closed, ⚫ fault, unknown or stale |
 | **Availability** (`availability`) | binary sensor: at least one charge point free |
-| **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown*; attribute `status_changed_at` is when a refresh last saw the status change (empty until a change was seen, kept over restarts while the status is the same) |
+| **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown*; attribute `status_changed_at` is the time EnBW reports for the current status (if EnBW sends none, the moment a refresh first saw it change; empty until then) |
 | **Charge point available** (`event`) | event entity, see [Action and events](#action-and-events) |
 | **Persons nearby** (`person_nearby`), **Zone radius** (`zone_radius`) | who is in the zone, and how large the zone is |
 | **Refresh** (`refresh`), **Refresh schedule** (`refresh_schedule`) | manual refresh, and a fixed schedule (default *Never*) |

@@ -98,8 +98,8 @@ class ChargePointSensor(EnbwEntity, BinarySensorEntity, RestoreEntity):
     """One charge point: on = occupied, off = free, unknown = out of service or no status.
 
     The display 'Occupied' / 'Free' comes from the translations (state translation of ``charge_point``).
-    ``status_changed_at`` is the moment a refresh first saw the charge point in its current status; it is
-    restored after a restart while the status is the same.
+    ``status_changed_at`` is the moment EnBW reports for the current status (``state.updatedAt``). Without
+    that field it falls back to the moment a refresh first saw the status, restored after a restart.
     """
 
     _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
@@ -153,6 +153,11 @@ class ChargePointSensor(EnbwEntity, BinarySensorEntity, RestoreEntity):
             return "mdi:help-circle-outline"
         return "mdi:car-electric" if self.is_on else "mdi:ev-plug-type2"
 
+    def _observed_since(self) -> str | None:
+        """Fallback when EnBW sends no timestamp: when a refresh first saw this status."""
+        since = self.coordinator.status_changed_at(self._uid)
+        return since.isoformat() if since else None
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         p = self._point
@@ -161,9 +166,7 @@ class ChargePointSensor(EnbwEntity, BinarySensorEntity, RestoreEntity):
         return {
             "status": p["status"],
             "status_raw": p["status_raw"],
-            "status_changed_at": since.isoformat()
-            if (since := self.coordinator.status_changed_at(self._uid))
-            else None,
+            "status_changed_at": p.get("status_since") or self._observed_since(),
             "evse_id": p["evse"],
             "connectors": p["connectors"],
             "power_kw": p["power_kw"],

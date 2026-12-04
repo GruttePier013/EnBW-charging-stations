@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
@@ -162,6 +163,18 @@ def point_name(number: int, power_kw: float | None) -> str:
     return f"Charge point {point_label(number, power_kw)}"
 
 
+def status_updated_at(point: dict[str, Any]) -> str | None:
+    """When EnBW says the charge point got its current status (``state.updatedAt``, epoch ms), as UTC ISO text."""
+    state = point.get("state")
+    millis = _num(state.get("updatedAt")) if isinstance(state, dict) else None
+    if not millis or millis <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(millis / 1000, UTC).replace(microsecond=0).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def build_view(detail: dict[str, Any], plugs: list[str] | None = None, min_power: float = 0) -> dict[str, Any]:
     """Compact view of a station detail, with an optional connector/power filter."""
     plugs, min_power = [normalize_plug(p) for p in plugs or []], float(min_power or 0)
@@ -178,6 +191,7 @@ def build_view(detail: dict[str, Any], plugs: list[str] | None = None, min_power
                 "status": map_status(p.get("status")),
                 "status_raw": p.get("status"),
                 "status_recognized": status_key(p.get("status")) in STATUS_MAP,
+                "status_since": status_updated_at(p),
                 "connectors": [normalize_plug(c.get("plugTypeName")) for c in conns],
                 "power_kw": power,
                 "cable_attached": any(c.get("cableAttached") for c in conns),
