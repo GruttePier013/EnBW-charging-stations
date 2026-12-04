@@ -46,6 +46,7 @@ async def async_setup_entry(
             FetchedCount(c),
             ErrorCount(c),
             LastUpdate(c),
+            LastStatusChange(c),
             StationId(c),
             Operator(c),
         ]
@@ -308,6 +309,25 @@ class LastUpdate(EnbwEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         return self.coordinator.data["fetched"] if self.coordinator.data else None
+
+
+class LastStatusChange(EnbwEntity, SensorEntity):
+    """Newest status change of any charge point (EnBW's time; observed time when EnBW sends none)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: StationCoordinator) -> None:
+        super().__init__(coordinator, "last_status_change")
+
+    @property
+    def native_value(self) -> datetime | None:
+        c = self.coordinator
+        moments: list[datetime] = []
+        for point in (c.view or {}).get("all_points", []):
+            since = dt_util.parse_datetime(point["status_since"]) if point.get("status_since") else None
+            if since := since or c.status_changed_at(c.point_key(point)):
+                moments.append(since)
+        return max(moments, default=None)
 
 
 class _Metadata(EnbwEntity, SensorEntity):

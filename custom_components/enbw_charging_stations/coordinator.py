@@ -27,6 +27,7 @@ from .const import (
     DEFAULT_ZONE_COOLDOWN,
     DOMAIN,
     EVENT_CHARGE_POINT_AVAILABLE,
+    EVENT_CHARGE_POINT_OCCUPIED,
     EVENT_PERSON_IN_ZONE,
     MIN_APPROACH_REFRESH_GAP,
     STATION_BACKOFF_BASE,
@@ -177,6 +178,12 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._unsub_schedule.append(
                 async_track_time_change(self.hass, self._async_scheduled_refresh, hour=hours, minute=minutes, second=0)
             )
+        self.async_update_listeners()  # availability of the event entity depends on the schedule
+
+    @property
+    def refreshes_outside_zone(self) -> bool:
+        """True when a refresh schedule is set: data is then fetched whether or not anyone is in the zone."""
+        return SCHEDULES.get(self.schedule) is not None
 
     def _cancel_schedule(self) -> None:
         for unsub in self._unsub_schedule:
@@ -329,7 +336,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if view["lat"] is not None and view["lon"] is not None:
             self._live_location = (view["lat"], view["lon"])
         # read after the fetch: a manual request that joined meanwhile counts as well
-        self._detect_freed_points(previous, view, auto=not self._manual_requested)
+        self._detect_changed_points(previous, view)
         return {
             "view": view,
             "raw": detail,
@@ -461,33 +468,45 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             names.append((state.attributes.get("friendly_name") if state else None) or entity_id)
         return names
 
-    def _detect_freed_points(self, old: dict[str, Any] | None, new: dict[str, Any], *, auto: bool) -> None:
-        """Fire an event for every charge point that became available at a manual refresh (button/action).
+    def _detect_changed_points(self, old: dict[str, Any] | None, new: dict[str, Any]) -> None:
+        """Fire an event for every charge point that became available or occupied since the previous refresh.
 
-        Only a change *to* available counts (from occupied, unknown or out of service); available to
-        available is skipped. Automatic refreshes never fire the event.
+        Works at every refresh (manual and automatic); the first refresh after loading never fires.
+        A point counts as changed when its status differs, or when EnBW's own change time (``status_since``)
+        is newer while the status looks the same (it changed and changed back in between). Moves to or
+        from unknown / out of service fire nothing for occupied. ``changed_at`` is EnBW's time, if sent.
         """
-        if old is None or auto:
+        if old is None:
             return
-        before = {(p["evse"] or p["number"]): p["status"] for p in old["points"]}
+        before = {(p["evse"] or p["number"]): p for p in old["points"]}
         for point in new["points"]:
-            previous = before.get(point["evse"] or point["number"])
-            if point["status"] == "available" and previous is not None and previous != "available":
-                self.hass.bus.async_fire(
-                    EVENT_CHARGE_POINT_AVAILABLE,
-                    {
-                        "station_id": self.station_id,
-                        "station_name": self.station["name"],
-                        "charge_point": point["name"],
-                        "number": point["number"],
-                        "evse": point["evse"],
-                        "power_kw": point["power_kw"],
-                        "connectors": point["connectors"],
-                        "available": new["free"],
-                        "total": new["total"],
-                        "persons": self._person_names(),
-                    },
-                )
+            prev = before.get(point["evse"] or point["number"])
+            if prev is None or point["status"] not in ("available", "occupied"):
+                continue
+            newer = bool(point.get("status_since") and prev.get("status_since")) and (
+                point["status_since"] > prev["status_since"]
+            )
+            if point["status"] == prev["status"] and not newer:
+                continue
+            if point["status"] == "occupied" and prev["status"] == "unknown":
+                continue
+            self.hass.bus.async_fire(
+                EVENT_CHARGE_POINT_AVAILABLE if point["status"] == "available" else EVENT_CHARGE_POINT_OCCUPIED,
+                {
+                    "station_id": self.station_id,
+                    "station_name": self.station["name"],
+                    "charge_point": point["name"],
+                    "number": point["number"],
+                    "evse": point["evse"],
+                    "power_kw": point["power_kw"],
+                    "connectors": point["connectors"],
+                    "available": new["free"],
+                    "total": new["total"],
+                    "changed_at": point.get("status_since"),
+                    "previous_status": prev["status"],
+                    "persons": self._person_names(),
+                },
+            )
 
     # ---- accessors
     @property

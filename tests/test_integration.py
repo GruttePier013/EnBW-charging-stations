@@ -952,74 +952,74 @@ async def test_api_paused_skips_automatic_refresh(hass: HomeAssistant, aioclient
 
 
 # ---------------------------------------------------------------- event: charge point freed
-async def test_freed_charge_point_event(hass: HomeAssistant, aioclient_mock):
+async def test_changed_charge_point_events(hass: HomeAssistant, aioclient_mock):
     from pytest_homeassistant_custom_component.common import async_capture_events
 
-    from custom_components.enbw_charging_stations.const import EVENT_CHARGE_POINT_AVAILABLE
+    from custom_components.enbw_charging_stations.const import (
+        EVENT_CHARGE_POINT_AVAILABLE,
+        EVENT_CHARGE_POINT_OCCUPIED,
+    )
 
     aioclient_mock.get(DETAIL_URL, json=DETAIL)
     e = entry()
     await setup(hass, e)
     coordinator = e.runtime_data.coordinators["123"]
-    events = async_capture_events(hass, EVENT_CHARGE_POINT_AVAILABLE)
+    freed_events = async_capture_events(hass, EVENT_CHARGE_POINT_AVAILABLE)
+    taken_events = async_capture_events(hass, EVENT_CHARGE_POINT_OCCUPIED)
     points = DETAIL["chargePoints"]
-    freed = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "AVAILABLE"}, *points[2:]]}
-    unknown = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "UNKNOWN"}, *points[2:]]}
-    press = {"entity_id": eid(hass, "button", "refresh")}
 
-    async def manual(payload):
+    def variant(status):
+        return {**DETAIL, "chargePoints": [points[0], {**points[1], "status": status}, *points[2:]]}
+
+    async def refresh(payload, *, manual=False):
         aioclient_mock.clear_requests()
         aioclient_mock.get(DETAIL_URL, json=payload)
-        await hass.services.async_call("button", "press", press, blocking=True)
+        if manual:
+            await hass.services.async_call(
+                "button", "press", {"entity_id": eid(hass, "button", "refresh")}, blocking=True
+            )
+        else:
+            await coordinator.async_auto_refresh()
         await hass.async_block_till_done()
 
-    # automatic refresh, nobody in the zone: no event
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(DETAIL_URL, json=freed)
-    await coordinator.async_auto_refresh()
-    assert events == []
+    # an automatic refresh fires too (nobody in the zone)
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1 and taken_events == []
+    assert freed_events[0].data["persons"] == [] and freed_events[0].data["previous_status"] == "occupied"
+    assert freed_events[0].data["changed_at"] is None  # no EnBW timestamp in this payload
 
-    # manual refresh (button/action): the event fires without anyone in the zone
-    await manual(DETAIL)  # occupied again
-    await manual(freed)
-    assert len(events) == 1 and events[0].data["persons"] == []
+    # and the other way round: occupied
+    await refresh(DETAIL, manual=True)
+    assert len(taken_events) == 1 and taken_events[0].data["charge_point"] == "Charge point 2 - 150kW"
 
-    # unknown -> available counts as well
-    events.clear()
-    await manual(unknown)
-    await manual(freed)
-    assert len(events) == 1
+    # unknown -> available counts, unknown -> occupied does not
+    freed_events.clear()
+    taken_events.clear()
+    await refresh(variant("UNKNOWN"))
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1
+    await refresh(variant("UNKNOWN"))
+    await refresh(DETAIL)
+    assert taken_events == []
 
     # with someone in the zone the event lists the persons
-    events.clear()
-    await manual(DETAIL)
+    freed_events.clear()
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
     await hass.async_block_till_done(wait_background_tasks=True)
-    await manual(freed)
-    assert len(events) == 1
-    data = events[0].data
-    assert data["station_id"] == "123" and data["charge_point"] == "Charge point 2 - 150kW"
-    assert data["persons"] == ["Alice"] and data["available"] == 3 and data["total"] == 4
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1
+    data = freed_events[0].data
+    assert data["station_id"] == "123" and data["persons"] == ["Alice"]
+    assert data["available"] == 3 and data["total"] == 4
     assert hass.states.get(eid(hass, "event", "event")).attributes["event_type"] == "charge_point_available"
 
-    # available -> available is skipped
-    events.clear()
-    await manual(freed)
-    assert events == []
-
-    # out of service -> available fires
-    broken = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "OUT_OF_SERVICE"}, *points[2:]]}
-    await manual(broken)
-    await manual(freed)
-    assert len(events) == 1
-
-    # an automatic refresh never fires, not even with someone in the zone
-    events.clear()
-    await manual(DETAIL)
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(DETAIL_URL, json=freed)
-    await coordinator.async_auto_refresh()
-    assert events == []
+    # available -> available is skipped; out of service -> available fires
+    freed_events.clear()
+    await refresh(variant("AVAILABLE"))
+    assert freed_events == []
+    await refresh(variant("OUT_OF_SERVICE"))
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1
 
 
 async def test_old_unique_ids_are_migrated_and_open_sensor_removed(hass: HomeAssistant, aioclient_mock):

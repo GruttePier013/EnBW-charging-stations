@@ -186,7 +186,8 @@ de id's zijn altijd Engels.
 | **Beschikbaarheid (visueel)** (`availability_visual`) | één icoon per laadpunt, bijv. `🅿️/⛔`: 🅿️ vrij, ⛔ bezet of gesloten, ⚫ storing, onbekend of verouderd |
 | **Beschikbaar** (`availability`) | aan zodra minstens één laadpunt vrij is |
 | **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is het tijdstip dat EnBW opgeeft voor de huidige status (stuurt EnBW dat niet mee, dan het moment dat een verversing de verandering zag; tot dan leeg) |
-| **Laadpunt vrijgekomen** (`event`) | gebeurtenis-entiteit, zie stap 9 |
+| **Laadpunt gewijzigd** (`event`) | gebeurtenis-entiteit (typen *vrijgekomen* en *bezet*), zie stap 9; niet beschikbaar zolang niemand in de zone is, tenzij een vernieuwingsfrequentie is ingesteld |
+| **Laatste statuswijziging** (`last_status_change`) | tijdstempel van de nieuwste statuswijziging van een laadpunt bij deze laadpaal (tijd van EnBW) |
 | **Personen nabij** (`person_nearby`), **Zone radius** (`zone_radius`) | wie er in de zone is, en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |
 | **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 7 |
@@ -231,11 +232,19 @@ aan staan, dan gebruikt de integratie die automatisch:
 **Actie** `enbw_charging_stations.refresh` ververst direct. Zonder doel (`data: {}`) alle laadpalen;
 met een doel (apparaten, entiteiten of gebied, te kiezen in de UI) alleen de gekozen laadpalen.
 
-**Gebeurtenis** `enbw_charging_stations_charge_point_available`: een **handmatige verversing**
-(knop of actie) laat zien dat een laadpunt vrij is geworden (het was bezet, onbekend of buiten
-werking). *Vrij naar vrij* en automatische verversingen geven geen gebeurtenis. Gegevens:
-`station_id`, `station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`,
-`available`, `total`, `persons`.
+**Gebeurtenissen** `enbw_charging_stations_charge_point_available` en
+`enbw_charging_stations_charge_point_occupied` gaan af bij **elke verversing** (automatisch, zone,
+handmatig of actie) die laat zien dat een laadpunt vrij of bezet is geworden sinds de vorige. De eerste
+verversing na het laden geeft niets. Een wijziging wordt herkend aan de status, of aan het eigen
+wijzigingstijdstip van EnBW als de status gelijk lijkt (hij is tussendoor veranderd en teruggegaan).
+Van of naar *onbekend* en *buiten werking* komt alleen *vrijgekomen*. Gegevens: `station_id`,
+`station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`, `available`, `total`,
+`changed_at` (tijd van de wijziging volgens EnBW, indien meegestuurd), `previous_status`, `persons`.
+
+De evententiteit (*Laadpunt gewijzigd*) toont beide gebeurtenissen. Hij is **niet beschikbaar** zolang
+niemand in de zone is, want dan worden alleen bij een handmatige verversing gegevens opgehaald; met een
+vernieuwingsfrequentie blijft hij beschikbaar. De gebeurtenissen zelf gaan altijd af: gebruik die als
+trigger in automatiseringen.
 
 Melding op je telefoon:
 

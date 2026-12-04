@@ -502,6 +502,9 @@
       },
       "location": {
         "name": "Laadpaal op kaart"
+      },
+      "last_status_change": {
+        "name": "Laatste statuswijziging"
       }
     },
     "binary_sensor": {
@@ -524,11 +527,12 @@
         "state_attributes": {
           "event_type": {
             "state": {
-              "charge_point_available": "Laadpunt vrijgekomen"
+              "charge_point_available": "Laadpunt vrijgekomen",
+              "charge_point_occupied": "Laadpunt bezet"
             }
           }
         },
-        "name": "Laadpunt vrijgekomen"
+        "name": "Laadpunt gewijzigd"
       }
     },
     "button": {

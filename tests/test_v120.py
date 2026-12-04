@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_restore_cache
 
 from custom_components.enbw_charging_stations.api import EnbwApi
@@ -292,3 +293,84 @@ async def test_status_changed_at_prefers_the_api_timestamp(hass: HomeAssistant, 
     expected = datetime.fromtimestamp(1796384312, UTC).isoformat()
     assert _point_state(hass, "A").attributes["status_changed_at"] == expected
     assert _point_state(hass, "B").attributes["status_changed_at"] is None  # no timestamp: observed fallback
+
+
+# ---- 1.3.0: events from EnBW's change time, last-change sensor, event availability
+def _with_state(status, updated_at):
+    detail = {**DETAIL, "chargePoints": [{**p} for p in DETAIL["chargePoints"]]}
+    detail["chargePoints"][1]["status"] = status
+    detail["chargePoints"][1]["state"] = {"updatedAt": updated_at, "value": status}
+    return detail
+
+
+async def test_event_carries_enbw_change_time_and_catches_a_cycle(hass: HomeAssistant, aioclient_mock):
+    from pytest_homeassistant_custom_component.common import async_capture_events
+
+    from custom_components.enbw_charging_stations.const import (
+        EVENT_CHARGE_POINT_AVAILABLE,
+        EVENT_CHARGE_POINT_OCCUPIED,
+    )
+
+    aioclient_mock.get(DETAIL_URL, json=_with_state("OCCUPIED", 1796384312000))
+    e = entry()
+    await setup(hass, e)
+    coordinator = e.runtime_data.coordinators["123"]
+    freed = async_capture_events(hass, EVENT_CHARGE_POINT_AVAILABLE)
+    taken = async_capture_events(hass, EVENT_CHARGE_POINT_OCCUPIED)
+
+    async def refresh(payload):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(DETAIL_URL, json=payload)
+        await coordinator.async_auto_refresh()
+        await hass.async_block_till_done()
+
+    await refresh(_with_state("AVAILABLE", 1796390000000))
+    assert len(freed) == 1
+    assert freed[0].data["changed_at"] == datetime.fromtimestamp(1796390000, UTC).isoformat()
+
+    await refresh(_with_state("AVAILABLE", 1796390000000))  # nothing new
+    assert len(freed) == 1
+
+    # free, taken and freed again between two refreshes: same status, newer time
+    await refresh(_with_state("AVAILABLE", 1796395000000))
+    assert len(freed) == 2 and taken == []
+
+    await refresh(_with_state("OCCUPIED", 1796396000000))
+    assert len(taken) == 1
+
+
+async def test_last_status_change_sensor_is_the_newest_change(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(DETAIL_URL, json=_with_state("OCCUPIED", 1796384312000))
+    e = entry()
+    await setup(hass, e)
+    state = hass.states.get(eid(hass, "sensor", "last_status_change"))
+    assert state is not None
+    assert dt_util.parse_datetime(state.state) == datetime.fromtimestamp(1796384312, UTC)
+
+
+async def test_event_entity_is_unavailable_outside_the_zone(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await setup(hass, entry())
+    event_id = eid(hass, "event", "event")
+    assert hass.states.get(event_id).state == "unavailable"  # nobody nearby
+    hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(event_id).state != "unavailable"
+    hass.states.async_set("person.alice", "away", {"latitude": 53.0, "longitude": 6.0, "friendly_name": "Alice"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(event_id).state == "unavailable"
+
+
+async def test_event_entity_stays_available_with_a_refresh_schedule(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    event_id = eid(hass, "event", "event")
+    coordinator = e.runtime_data.coordinators["123"]
+    assert hass.states.get(event_id).state == "unavailable"  # schedule "never", nobody nearby
+    coordinator.set_schedule("hourly")  # data now arrives without anyone in the zone
+    await hass.async_block_till_done()
+    assert hass.states.get(event_id).state != "unavailable"
+    coordinator.set_schedule("never")
+    await hass.async_block_till_done()
+    assert hass.states.get(event_id).state == "unavailable"

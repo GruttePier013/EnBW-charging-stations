@@ -89,6 +89,7 @@ APPROACH_MIN_DELTA_M = 25  # distance must shrink by this much to count as appro
 APPROACH_HOLD_MIN = 5  # minutes a person keeps counting as approaching after the last decrease
 
 EVENT_CHARGE_POINT_AVAILABLE = f"{DOMAIN}_charge_point_available"
+EVENT_CHARGE_POINT_OCCUPIED = f"{DOMAIN}_charge_point_occupied"
 EVENT_PERSON_IN_ZONE = f"{DOMAIN}_person_in_zone"
 # Companion app activities ("detected_activity") of someone on foot or by bike: they do not count for the zone.
 # Everything else (in_vehicle, still, unknown) counts: a parked car often reports "still" on arrival.
