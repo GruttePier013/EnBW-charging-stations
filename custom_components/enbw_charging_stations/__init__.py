@@ -30,13 +30,14 @@ from .const import (
     SERVICE_REFRESH,
     STATIC_URL,
 )
-from .coordinator import EnbwConfigEntry, EnbwData, StationCoordinator, issue_id
+from .coordinator import EnbwConfigEntry, EnbwData, StationCoordinator, gone_issue_id, issue_id
 from .defaults import get_protection
 from .proximity import ProximityTracker
 from .stations import CONF_STATIONS, get_stations, station_key
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 API_ISSUE_ID = "api_paused"
+API_MOVED_ISSUE_ID = "api_moved"
 
 
 # (platform, old key, new key): unique ids are f"{station_key}_{key}"
@@ -124,6 +125,25 @@ def _make_outage_handler(hass: HomeAssistant, api: EnbwApi):
     return handler
 
 
+def _make_moved_handler(hass: HomeAssistant):
+    """Create/delete a repair issue while EnBW seems to have moved or changed its API (stations and area search 404)."""
+
+    def handler(moved: bool) -> None:
+        if moved:
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                API_MOVED_ISSUE_ID,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key="api_moved",
+            )
+        else:
+            ir.async_delete_issue(hass, DOMAIN, API_MOVED_ISSUE_ID)
+
+    return handler
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> bool:
     if entry.title != NAME:  # renamed to 'EnBW Laadpalen'
         hass.config_entries.async_update_entry(entry, title=NAME)
@@ -135,7 +155,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> bool
         max_errors=protection[CONF_API_MAX_ERRORS],
     )
     ir.async_delete_issue(hass, DOMAIN, API_ISSUE_ID)  # fresh state after a reload
+    ir.async_delete_issue(hass, DOMAIN, API_MOVED_ISSUE_ID)
     api.on_outage_change = _make_outage_handler(hass, api)
+    api.on_moved_change = _make_moved_handler(hass)
 
     coordinators: dict[str, StationCoordinator] = {}
     for station in get_stations(entry):
@@ -215,8 +237,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> boo
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         ir.async_delete_issue(hass, DOMAIN, API_ISSUE_ID)
-        for key in entry.runtime_data.coordinators:  # no stale 'station paused' repair issues
+        ir.async_delete_issue(hass, DOMAIN, API_MOVED_ISSUE_ID)
+        for key in entry.runtime_data.coordinators:  # no stale 'station paused' or 'station gone' repair issues
             ir.async_delete_issue(hass, DOMAIN, issue_id(key))
+            ir.async_delete_issue(hass, DOMAIN, gone_issue_id(key))
     return unloaded
 
 

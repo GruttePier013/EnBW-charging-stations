@@ -22,8 +22,12 @@ markers en een melding zodra er plek komt. Reken op 10 tot 15 minuten.
   per bezoek met een tijdslimiet. Het standaardschema is *Nooit*.
 - 🚶 **Companion-app bewust:** lopen, hardlopen en fietsen tellen niet als "onderweg".
 - 🔔 **Gebeurtenissen** als een handmatige verversing laat zien dat een laadpunt vrij is geworden, en als een persoon een zone binnenkomt.
+- 🏢 **Wie beheert hem:** de exploitant van elke laadpaal, als diagnose-sensor en op de kaartmarker.
+- 🕒 **Sinds wanneer:** elk laadpunt toont wanneer een verversing zijn status voor het laatst zag veranderen (`status_changed_at`).
 - 🛡️ **Zuinig voor de API:** elke aanroep wordt gespreid, met back-off per laadpaal, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
-- 🩺 **Reparaties en diagnostiek:** gepauzeerde laadpalen en API-problemen staan onder *Reparaties*; de diagnostiek bevat het ruwe API-antwoord, met afgeschermde sleutel.
+- 🩺 **Reparaties, log en diagnostiek:** een laadpaal die EnBW niet meer kent, een verhuisde of gewijzigde EnBW-API,
+  gepauzeerde laadpalen en begrenzing staan onder *Reparaties* en in het log; de diagnostiek bevat het ruwe
+  API-antwoord, met afgeschermde sleutel.
 
 ## Markers op de kaart: zie in een oogopslag waar plek is
 
@@ -70,7 +74,8 @@ entities:
 11. [Foutbeveiliging](#10-foutbeveiliging)
 12. [Problemen oplossen](#11-problemen-oplossen)
 13. [Veelgestelde vragen](#veelgestelde-vragen)
-14. [Disclaimer en gebruik van de EnBW-gegevens](#disclaimer-en-gebruik-van-de-enbw-gegevens)
+14. [Privacy en veiligheid](#privacy-en-veiligheid)
+15. [Disclaimer en gebruik van de EnBW-gegevens](#disclaimer-en-gebruik-van-de-enbw-gegevens)
 
 ---
 
@@ -82,6 +87,11 @@ ze allemaal toevoegen: zoek op plaats of adres, of voer het stationsnummer in.
 
 - **De live status hangt af van de exploitant.** De integratie toont wat EnBW van de exploitant ontvangt. Een
   laadpaal of laadpunt zonder live status staat als *Onbekend*.
+- **Zie wie hem beheert.** De sensor *Exploitant* toont de naam van de exploitant als EnBW die meestuurt, anders de
+  exploitantcode uit de EVSE-id's van de laadpunten (bijvoorbeeld `DE*ENB`).
+- **Drukke gebieden.** Antwoordt EnBW op een zoekopdracht met gegroepeerde items in plaats van laadpalen, dan worden
+  die opgesplitst door kleinere delen van het gebied te doorzoeken (een beperkt aantal extra verzoeken), zodat er geen
+  laadpaal ontbreekt.
 - **Adres zoeken is Nederlands.** Dat gebruikt de Nederlandse PDOK-dienst. Voor laadpalen elders gebruik je
   *Laadpaal toevoegen via stationsnummer* (de locatiecode).
 - **Begrippen:** een *laadpaal* is een locatie (één apparaat in Home Assistant); een *laadpunt* is één
@@ -171,18 +181,18 @@ de id's zijn altijd Engels.
 
 | Entiteit (id-suffix) | Inhoud |
 |---|---|
-| **Laadpaal op kaart** (`location`) | straat en huisnummer, status `2/4 available`, de [kaartmarker](#markers-op-de-kaart-zie-in-een-oogopslag-waar-plek-is); attributen `open`, `opening_hours`, `next_opening`, `next_closing` |
+| **Laadpaal op kaart** (`location`) | straat en huisnummer, status `2/4 available`, de [kaartmarker](#markers-op-de-kaart-zie-in-een-oogopslag-waar-plek-is); attributen `open`, `opening_hours`, `next_opening`, `next_closing`, `operator`, `operator_id` |
 | **Beschikbare laadpunten** (`points_available`) | aantal vrije laadpunten, voor automatiseringen en grafieken |
 | **Beschikbaarheid (visueel)** (`availability_visual`) | één icoon per laadpunt, bijv. `🅿️/⛔`: 🅿️ vrij, ⛔ bezet of gesloten, ⚫ storing, onbekend of verouderd |
 | **Beschikbaar** (`availability`) | aan zodra minstens één laadpunt vrij is |
-| **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend* |
+| **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is wanneer een verversing de status voor het laatst zag veranderen (leeg tot er een verandering is gezien, blijft na een herstart bewaard zolang de status gelijk is) |
 | **Laadpunt vrijgekomen** (`event`) | gebeurtenis-entiteit, zie stap 9 |
 | **Personen nabij** (`person_nearby`), **Zone radius** (`zone_radius`) | wie er in de zone is, en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |
 | **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 7 |
 | **Alle laadpalen vernieuwen** | één knop voor alle laadpalen tegelijk |
 
-**Diagnose** (verborgen onder *Diagnose* op het apparaat): maximaal vermogen, afstand tot persoon
+**Diagnose** (verborgen onder *Diagnose* op het apparaat): exploitant (naam, of de exploitantcode van de EVSE-id's), maximaal vermogen, afstand tot persoon
 (km, met attributen `person`, `in_zone`, `approaching`), gepauzeerd, opgehaalde laadpunten,
 bijgewerkt, locatiecode. Standaard uitgeschakeld: connectortypen, opeenvolgende fouten en afstand
 (meters vanaf je thuislocatie).
@@ -273,7 +283,15 @@ is van EnBW (zie de [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens)).
 | Status lijkt niet te kloppen | Download de diagnostiek en vergelijk met het ruwe EnBW-antwoord. |
 | ⚫ of grijs vraagteken | De laatste update is ouder dan 1 dag. Druk op *Vernieuwen* of kies een schema. |
 | Geen markers op de kaart | Zet de `…_location`-sensor van de laadpaal op een **Kaart-kaart**, en controleer dat *Gebruik het beschikbaarheidsplaatje op de HA-kaart* aan staat. |
+| *Laadpaal niet meer bekend bij EnBW* | EnBW gaf de laadpaal een nieuw nummer of heeft hem verwijderd. Verwijder de laadpaal onder *Configureren* en voeg hem opnieuw toe via zoeken (de entiteit-id's volgen de naam die je geeft). |
+| *EnBW-API gewijzigd of verhuisd* | Werk de integratie bij in HACS. Is er nog geen update, open dan een issue en voeg de diagnostiek toe. |
 | Laadpaal gepauzeerd | Zie *Reparaties*. Hij wordt elk uur opnieuw geprobeerd; druk op *Vernieuwen* om nu te proberen. |
+
+**Reparaties bij "niet gevonden":** antwoordt EnBW voor één laadpaal *niet gevonden* (HTTP 404) terwijl de rest van de API werkt,
+dan staat er *Laadpaal niet meer bekend bij EnBW*. Antwoordt EnBW zowel voor de laadpalen als voor het zoeken in een gebied
+*niet gevonden*, dan staat er één melding *EnBW-API gewijzigd of verhuisd* en geen melding per laadpaal. Beide komen ook één keer
+als waarschuwing in het log. Welke van de twee het is, bepaalt één extra zoekopdracht rond de laadpaal, die alle laadpalen een
+paar minuten delen. Mislukt die controle zelf, dan geldt het als een gewone fout (*Laadpaal gepauzeerd* na de foutgrens).
 
 **Diagnostiek:** *Apparaten & diensten → EnBW Laadpalen → ⋮ → Diagnostiek downloaden*. Bevat de
 configuratie, de API-gezondheid, de stand van het zonebezoek en het ruwe EnBW-antwoord per laadpaal.
@@ -314,8 +332,27 @@ De API is niet gedocumenteerd. Alleen aanroepen als het ertoe doet (knop, aanwez
 Ja, elke laadpaal op de kaart van EnBW kan worden toegevoegd. Het zoeken op adres gebruikt de Nederlandse
 PDOK-dienst, maar *Laadpaal toevoegen via stationsnummer* werkt voor elke laadpaal.
 
+**Waar gaan mijn gegevens naartoe?**
+Alleen naar EnBW (status van de laadpalen, met je sleutel) en, als je op adres zoekt, naar de Nederlandse PDOK-dienst.
+Geen telemetrie. Zie [Privacy en veiligheid](#privacy-en-veiligheid).
+
 **Blijft een vrij laadpunt vrij?**
 Nee. De status is een momentopname en er wordt niets gereserveerd. Reken er niet op voor iets waar de tijd telt.
+
+## Privacy en veiligheid
+
+- **Geen telemetrie.** De integratie neemt alleen contact op met twee diensten: EnBW (`api.emp.emob-enbw.com`) voor de
+  laadpaalgegevens, en de Nederlandse PDOK Locatieserver (`api.pdok.nl`) om een plaatsnaam of adres om te zetten in coördinaten.
+- **Wat EnBW ontvangt:** de stationsnummers die je hebt toegevoegd en, terwijl je zoekt, het gebied rond de pin op de
+  zoekkaart (standaard je thuislocatie in Home Assistant, tenzij je de pin verplaatst), samen met je API-sleutel. De posities
+  van je gevolgde personen worden nooit verstuurd; zones en afstanden worden binnen Home Assistant berekend.
+- **Wat PDOK ontvangt:** de tekst die je in het adres zoeken typt, alleen terwijl je zoekt.
+- **De API-sleutel** staat in de configuratie van de integratie (en kan dus in back-ups van Home Assistant staan) en gaat
+  alleen naar EnBW. De integratie schrijft hem niet naar het log en de diagnostiek schermt hem af.
+- **Personen en coördinaten** blijven binnen Home Assistant. De diagnostiek schermt alle coördinaten af en toont personen
+  als `person_1`, `person_2`, …
+- **Logs of diagnostiek delen?** Controleer ze eerst en plaats nooit je sleutel.
+- **Beveiligingsproblemen:** meld ze liever privé, zie [SECURITY.md](../SECURITY.md).
 
 ## Disclaimer en gebruik van de EnBW-gegevens
 

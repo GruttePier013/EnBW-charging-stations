@@ -47,6 +47,7 @@ async def async_setup_entry(
             ErrorCount(c),
             LastUpdate(c),
             StationId(c),
+            Operator(c),
         ]
         if c.station.get("distance") is not None:
             entities.append(StationDistance(c))
@@ -314,6 +315,26 @@ class _Metadata(EnbwEntity, SensorEntity):
     _attr_entity_registry_enabled_default = False
 
 
+class Operator(_Metadata):
+    """Operator of the station: its name when EnBW sends one, otherwise the operator code of its EVSE ids."""
+
+    _attr_entity_registry_enabled_default = True
+    _attr_icon = "mdi:domain"
+
+    def __init__(self, coordinator: StationCoordinator) -> None:
+        super().__init__(coordinator, "operator")
+
+    @property
+    def native_value(self) -> str | None:
+        v = self.coordinator.view
+        return (v["operator"] or v["operator_id"]) if v else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        v = self.coordinator.view
+        return {"operator_name": v["operator"], "operator_id": v["operator_id"]} if v else {}
+
+
 class StationId(_Metadata):
     """Location code (EnBW stationId) of the station, plus the EVSE ids of its charge points."""
 
@@ -401,6 +422,8 @@ class MapMarker(EnbwEntity, SensorEntity):
                 "max_power_kw": v["max_power_kw"],
                 "connector_types": v["plug_types"],
                 "address": v["address"],
+                "operator": v["operator"],
+                "operator_id": v["operator_id"],
                 "opening_hours": v["opening_hours"],
                 "closed_on_holidays": v["closed_on_holidays"],
                 "next_opening": v["next_opening"],

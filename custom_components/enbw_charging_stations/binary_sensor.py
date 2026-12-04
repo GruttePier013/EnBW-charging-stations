@@ -11,6 +11,8 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import ENTITY_PREFIX
@@ -92,10 +94,12 @@ class Paused(EnbwEntity, BinarySensorEntity):
         }
 
 
-class ChargePointSensor(EnbwEntity, BinarySensorEntity):
+class ChargePointSensor(EnbwEntity, BinarySensorEntity, RestoreEntity):
     """One charge point: on = occupied, off = free, unknown = out of service or no status.
 
     The display 'Occupied' / 'Free' comes from the translations (state translation of ``charge_point``).
+    ``status_changed_at`` is the moment a refresh first saw the charge point in its current status; it is
+    restored after a restart while the status is the same.
     """
 
     _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
@@ -111,10 +115,19 @@ class ChargePointSensor(EnbwEntity, BinarySensorEntity):
         super().__init__(coordinator, "charge_point")
         self._evse = evse
         self._index = index
+        self._uid = uid
         self._attr_unique_id = f"{coordinator.key}_point_{uid}"
         self.entity_id = f"binary_sensor.{ENTITY_PREFIX}_{slugify(coordinator.station['name'])}_point_{index}"
         self._attr_translation_key = "charge_point"
         self._attr_translation_placeholders = {"label": point_label(index, power_kw)}
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if not last or not last.attributes.get("status"):
+            return
+        if since := dt_util.parse_datetime(str(last.attributes.get("status_changed_at") or "")):
+            self.coordinator.restore_status_changed_at(self._uid, str(last.attributes["status"]), since)
 
     @property
     def _point(self) -> dict[str, Any] | None:
@@ -148,6 +161,9 @@ class ChargePointSensor(EnbwEntity, BinarySensorEntity):
         return {
             "status": p["status"],
             "status_raw": p["status_raw"],
+            "status_changed_at": since.isoformat()
+            if (since := self.coordinator.status_changed_at(self._uid))
+            else None,
             "evse_id": p["evse"],
             "connectors": p["connectors"],
             "power_kw": p["power_kw"],

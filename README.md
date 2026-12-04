@@ -51,10 +51,13 @@
   approaching, per visit with a time limit. The default schedule is *Never*.
 - 🚶 **Companion app aware:** walking, running and cycling don't count as "on the way".
 - 🔔 **Events** when a manual refresh shows that a charge point became free, and when a person enters a zone.
+- 🏢 **Who runs it:** the operator of every station, as a diagnostic sensor and on the map marker.
+- 🕒 **Since when:** every charge point shows when a refresh last saw its status change (`status_changed_at`).
 - 🛡️ **Gentle on the API:** every call is spaced out, with back-off per station, a global pause on repeated
   errors, and full respect for HTTP 429 rate limits.
-- 🩺 **Repairs and diagnostics:** paused stations and API issues show under *Repairs*; diagnostics include
-  the raw API answer, with the key masked.
+- 🩺 **Repairs, log and diagnostics:** a station that EnBW no longer knows, a moved or changed EnBW API,
+  paused stations and rate limits show under *Repairs* and in the log; diagnostics include the raw API
+  answer, with the key masked.
 - 🌐 English and Dutch translations.
 
 ## Map markers: see at a glance where there is room
@@ -104,6 +107,7 @@ entities:
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
 - [Development](#development)
+- [Privacy and security](#privacy-and-security)
 - [Disclaimer and use of the EnBW data](#disclaimer-and-use-of-the-enbw-data)
 - [License](#license)
 
@@ -117,6 +121,10 @@ European countries). You can add any of them: search by place or address, or ent
 
 - **Live status depends on the operator.** The integration shows what EnBW receives from the operator. A
   station or charge point without a live status shows as *Unknown*.
+- **See who runs a station.** The *Operator* sensor shows the operator's name when EnBW sends one, otherwise
+  the operator code from the charge points' EVSE ids (for example `DE*ENB`).
+- **Busy areas.** If EnBW answers a search with grouped entries instead of stations, they are split by
+  searching smaller parts of the area (a limited number of extra requests), so no station goes missing.
 - **Address search is Dutch.** It uses the Dutch PDOK service. For stations elsewhere, use *Enter station
   number* (the location code).
 - **Terms used:** a *station* is a location (one device in Home Assistant); a *charge point* is a single
@@ -214,11 +222,11 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 
 | Entity (ID suffix) | Content |
 |---|---|
-| **Station on map** (`location`) | street and house number, state `2/4 available`, the [map marker](#map-markers-see-at-a-glance-where-there-is-room); attributes `open`, `opening_hours`, `next_opening`, `next_closing` |
+| **Station on map** (`location`) | street and house number, state `2/4 available`, the [map marker](#map-markers-see-at-a-glance-where-there-is-room); attributes `open`, `opening_hours`, `next_opening`, `next_closing`, `operator`, `operator_id` |
 | **Available charge points** (`points_available`) | number of free charge points (for automations and graphs) |
 | **Availability (visual)** (`availability_visual`) | one icon per charge point, e.g. `🅿️/⛔`: 🅿️ free, ⛔ occupied or closed, ⚫ fault, unknown or stale |
 | **Availability** (`availability`) | binary sensor: at least one charge point free |
-| **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown* |
+| **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown*; attribute `status_changed_at` is when a refresh last saw the status change (empty until a change was seen, kept over restarts while the status is the same) |
 | **Charge point available** (`event`) | event entity, see [Action and events](#action-and-events) |
 | **Persons nearby** (`person_nearby`), **Zone radius** (`zone_radius`) | who is in the zone, and how large the zone is |
 | **Refresh** (`refresh`), **Refresh schedule** (`refresh_schedule`) | manual refresh, and a fixed schedule (default *Never*) |
@@ -240,6 +248,7 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 | Paused after errors (`error_paused`) | binary sensor |
 | Consecutive errors (`error_count`) | *disabled by default* |
 | Distance (`distance`) | metres from your home location, *disabled by default* |
+| Operator (`operator`) | operator name, or the operator code of the EVSE ids; attributes `operator_name`, `operator_id` |
 | Location code (`id`), Fetched charge points (`points_fetched`), Data timestamp (`data_timestamp`) | |
 
 ### Refresh schedules
@@ -314,9 +323,15 @@ the API belongs to EnBW (see the [disclaimer](#disclaimer-and-use-of-the-enbw-da
 
 | Repair | When |
 |---|---|
+| **Station no longer known to EnBW** | EnBW answers *not found* for one station while the rest of the API works; the station was probably re-registered under a new number. Remove it and add it again through the search |
+| **EnBW API changed or moved** | EnBW answers *not found* for the stations and for the area search, so the API itself has probably moved. Check HACS for an update or open an issue |
 | **Station paused** | a station hit the error limit |
 | **API paused** | too many errors in a row or in a short time |
 | **EnBW rate limit** | EnBW answered HTTP 429; all calls wait |
+
+Both *not found* cases are also written to the log as a warning, once. Which of the two it is, is decided
+by one extra area search around the station, shared by all stations for a few minutes. If that check
+itself fails, the problem is treated as an ordinary error (*Station paused* after the error limit).
 
 **Stale data:** if the last successful update is older than 1 day (for example with schedule *Never*),
 *Availability (visual)* shows ⚫ and the map marker becomes a grey question mark.
@@ -343,6 +358,8 @@ logger:
 | Refreshes stop while still at the station | *Stop zone refresh after* is reached (default 30 min). Choose a longer time or *Unlimited*. |
 | A station or charge point is *Unknown* | EnBW has no live status for it (the operator may not share one), or the data is older than 1 day. Press *Refresh*. |
 | Status seems wrong | Download diagnostics and compare with the raw API answer. |
+| *Station no longer known to EnBW* | EnBW gave the station a new number or removed it. Remove the station under *Configure* and add it again through the search (entity IDs follow the name you give it). |
+| *EnBW API changed or moved* | Update the integration in HACS. If there is no update yet, open an issue and include the diagnostics. |
 | Station paused | See *Repairs*. It is retried every hour; press *Refresh* to try now. |
 | Refresh button does nothing | An EnBW rate limit may be active (see *Repairs*); it ends by itself. |
 | No markers on the map | Add the station's `…_location` sensor to a **Map card**, and check that *Use the availability picture on the HA map* is on. |
@@ -374,6 +391,10 @@ diagnostics. Please open an issue when you see one.
 Any station on the EnBW map can be added. The address search uses the Dutch PDOK service, but
 *Enter station number* works for any station.
 
+**Where does my data go?**
+Only to EnBW (station status, with your key) and, when you search by address, to the Dutch PDOK service.
+No telemetry. See [Privacy and security](#privacy-and-security).
+
 **Does a free charge point stay free?**
 No. The status is a snapshot and nothing is reserved. Don't rely on it for anything time-critical.
 
@@ -403,7 +424,24 @@ tests/                                      pytest suite
 .github/workflows/                          validation, tests and the release workflow
 assets/                                     README logo
 docs/HANDLEIDING.md                         Dutch guide
+SECURITY.md                                 how to report a security problem
 ```
+
+## Privacy and security
+
+- **No telemetry.** The integration contacts only two services: EnBW (`api.emp.emob-enbw.com`) for station
+  data, and the Dutch PDOK Locatieserver (`api.pdok.nl`) to turn a place name or address into coordinates.
+- **What EnBW receives:** the station numbers you added and, while you search, the area around the pin on
+  the search map (by default your Home Assistant home location, unless you move it), together with your API
+  key. The positions of your tracked persons are never sent; zones and distances are calculated inside
+  Home Assistant.
+- **What PDOK receives:** the text you type in the address search, only while you search.
+- **The API key** is stored in the integration's configuration (so it can be in Home Assistant backups) and
+  is sent to EnBW only. The integration does not write it to the log, and the diagnostics mask it.
+- **Persons and coordinates** stay inside Home Assistant. The diagnostics mask all coordinates and show
+  persons as `person_1`, `person_2`, …
+- **Sharing logs or diagnostics?** Check them first, and never post your key.
+- **Security problems:** please report them privately, see [SECURITY.md](SECURITY.md).
 
 ## Disclaimer and use of the EnBW data
 

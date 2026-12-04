@@ -12,6 +12,14 @@ Traffic control, per client instance:
   breaker.
 
 The config flow uses its own instance without spacing, so searching stays fast.
+
+Two more things the client keeps an eye on:
+
+- **Vanished station or moved API:** a 404 for one station can mean that the station is gone (EnBW gave it
+  a new number) or that EnBW moved the whole API. ``async_check_alive`` tells them apart with one area
+  search, shared by all stations for a few minutes; ``api_moved`` and ``on_moved_change`` report it.
+- **Clusters:** in a busy area the station list may hold grouped entries instead of stations. They are
+  split by searching smaller areas, so no station is silently missing from the search result.
 """
 
 from __future__ import annotations
@@ -32,10 +40,14 @@ from typing import Any
 import aiohttp
 
 from .const import (
+    ALIVE_CHECK_CACHE_S,
+    ALIVE_CHECK_RADIUS_M,
     API_BACKOFF_BASE,
     API_BACKOFF_MAX,
     API_BASE,
     API_ORIGIN,
+    MAX_SPLIT_DEPTH,
+    MAX_SPLIT_REQUESTS,
     PDOK_SUGGEST_URL,
     PDOK_URL,
     RATE_LIMIT_DEFAULT_WAIT,
@@ -124,6 +136,12 @@ class EnbwApi:
         self._was_outage = False
         # called with True/False when the API outage state changes (used for repair issues)
         self.on_outage_change: Callable[[bool], None] | None = None
+        # a 404 for a station together with a 404 for the area search: EnBW moved or changed the API
+        self.api_moved = False
+        self.on_moved_change: Callable[[bool], None] | None = None
+        self._alive_lock = asyncio.Lock()
+        self._alive_verdict: bool | None = None
+        self._alive_at = 0.0
 
     # ---- health
     @property
@@ -156,6 +174,44 @@ class EnbwApi:
             self._was_outage = outage
             if self.on_outage_change:
                 self.on_outage_change(outage)
+
+    def _set_moved(self, moved: bool) -> None:
+        if moved == self.api_moved:
+            return
+        self.api_moved = moved
+        if moved:
+            _LOGGER.warning(
+                "EnBW seems to have moved or changed its API: stations and the area search both answer 'not "
+                "found' (HTTP 404). The integration probably needs an update; see the repair notice"
+            )
+        else:
+            _LOGGER.info("The EnBW API answers again")
+        if self.on_moved_change:
+            self.on_moved_change(moved)
+
+    async def async_check_alive(self, lat: float, lon: float) -> bool | None:
+        """After a 404 for a station: does the area search around it still work?
+
+        ``True``: yes, so only that station is gone (EnBW probably gave it a new number). ``False``: the area
+        search answers 404 too, so the API itself has moved or changed. ``None``: could not tell (error,
+        rate limit). One verdict is shared by all stations for ``ALIVE_CHECK_CACHE_S`` seconds.
+        """
+        if self._alive_verdict is not None and time.monotonic() - self._alive_at < ALIVE_CHECK_CACHE_S:
+            return self._alive_verdict
+        async with self._alive_lock:
+            if self._alive_verdict is not None and time.monotonic() - self._alive_at < ALIVE_CHECK_CACHE_S:
+                return self._alive_verdict
+            try:
+                await self.async_list(lat, lon, ALIVE_CHECK_RADIUS_M, split=False)
+            except EnbwNotFound:
+                verdict: bool | None = False
+            except EnbwApiError:
+                return None  # not a verdict: try again next time
+            else:
+                verdict = True
+            self._alive_verdict, self._alive_at = verdict, time.monotonic()
+            self._set_moved(not verdict)
+            return verdict
 
     def _record_success(self) -> None:
         """The API answered sensibly: close the breaker. A running rate limit stays in force."""
@@ -249,26 +305,82 @@ class EnbwApi:
             self._record_failure()
             raise EnbwApiError(f"Communication error with EnBW: {err}") from err
         self._record_success()
+        self._alive_verdict = None  # a good answer overrides an earlier verdict
+        self._set_moved(False)
         return data
 
-    async def async_list(self, lat: float, lon: float, radius_m: float) -> list[dict[str, Any]]:
-        """Stations in a bounding box around the point (never smaller than the radius)."""
+    async def async_list(
+        self, lat: float, lon: float, radius_m: float, *, auto: bool = False, split: bool = True
+    ) -> list[dict[str, Any]]:
+        """Stations in a bounding box around the point (never smaller than the radius).
+
+        Entries without a ``stationId`` are clusters of stations (busy areas). With ``split`` the box is
+        divided into four and searched again, repeatedly, with a limited number of extra requests; the
+        position of a cluster is not trusted, so every part is searched.
+        """
         half_lat = radius_m * DEG_PER_M
         half_lon = half_lat / max(cos(radians(lat)), 0.01)
+        found: dict[str, dict[str, Any]] = {}
+        budget = MAX_SPLIT_REQUESTS if split else 0
+        # breadth first: every part with clusters is split into four, level by level, until the budget is used
+        queue: deque[tuple[tuple[float, float, float, float], int]] = deque(
+            [((lat - half_lat, lat + half_lat, lon - half_lon, lon + half_lon), 0)]
+        )
+        first = True
+        while queue:
+            (south, north, west, east), depth = queue.popleft()
+            if not first:
+                if budget <= 0:
+                    _LOGGER.debug("Cluster splitting stopped: request budget used up")
+                    break
+                budget -= 1
+            try:
+                clusters = await self._collect((south, north, west, east), found, auto)
+            except EnbwApiError as err:
+                if first:
+                    raise
+                _LOGGER.debug("Splitting a cluster failed, keeping what was found: %s", err)
+                break
+            first = False
+            if clusters and depth < MAX_SPLIT_DEPTH:
+                mid_lat, mid_lon = (south + north) / 2, (west + east) / 2
+                _LOGGER.debug("Splitting %d cluster(s) at depth %d", clusters, depth)
+                queue.extend(
+                    [
+                        ((south, mid_lat, west, mid_lon), depth + 1),
+                        ((south, mid_lat, mid_lon, east), depth + 1),
+                        ((mid_lat, north, west, mid_lon), depth + 1),
+                        ((mid_lat, north, mid_lon, east), depth + 1),
+                    ]
+                )
+        return list(found.values())
+
+    async def _collect(
+        self, box: tuple[float, float, float, float], found: dict[str, dict[str, Any]], auto: bool
+    ) -> int:
+        """Search one box: add its stations to ``found`` and return the number of cluster entries."""
+        south, north, west, east = box
         data = await self._get(
             "chargestations",
             {
-                "fromLat": f"{lat - half_lat:.6f}",
-                "toLat": f"{lat + half_lat:.6f}",
-                "fromLon": f"{lon - half_lon:.6f}",
-                "toLon": f"{lon + half_lon:.6f}",
+                "fromLat": f"{south:.6f}",
+                "toLat": f"{north:.6f}",
+                "fromLon": f"{west:.6f}",
+                "toLon": f"{east:.6f}",
                 "grouping": "false",
                 "groupingDivisor": "15",
             },
+            auto=auto,
         )
-        if not isinstance(data, list):
-            return []
-        return [x for x in data if isinstance(x, dict)]
+        clusters = 0
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("stationId") is None:
+                clusters += 1
+            else:
+                found.setdefault(str(item["stationId"]), item)
+        return clusters
 
     async def async_check_key(self, lat: float, lon: float) -> None:
         """Raise unless the key is accepted (small area search; there is no dedicated endpoint)."""

@@ -130,6 +130,28 @@ def _qualifies(point: dict[str, Any], plugs: list[str], min_power: float) -> boo
     return False
 
 
+# EVSE id = country code + operator (party) id + 'E' + outlet, e.g. 'DE*ENB*E123' (the '*' may be missing)
+_EVSE_OPERATOR = re.compile(r"^([A-Za-z]{2})[*\-]?([A-Za-z0-9]{3})[*\-]?E", re.IGNORECASE)
+_OPERATOR_KEYS = ("operatorName", "operator", "cpoName", "providerName")
+
+
+def evse_operator_id(evse: Any) -> str | None:
+    """Operator code from an EVSE id: 'DE*ENB*E123456' -> 'DE*ENB' (None when the id has another format)."""
+    match = _EVSE_OPERATOR.match(str(evse or "").strip())
+    return f"{match.group(1).upper()}*{match.group(2).upper()}" if match else None
+
+
+def operator_name(detail: dict[str, Any]) -> str | None:
+    """Operator name when EnBW sends one (a text, or an object with a name); otherwise None."""
+    for key in _OPERATOR_KEYS:
+        value = detail.get(key)
+        if isinstance(value, dict):
+            value = value.get("name")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def point_label(number: int, power_kw: float | None) -> str:
     """Label of a charge point, e.g. '1 - 17kW' (the entity name is 'Charge point <label>', translated)."""
     return f"{number} - {power_kw:g}kW" if power_kw else str(number)
@@ -163,6 +185,7 @@ def build_view(detail: dict[str, Any], plugs: list[str] | None = None, min_power
             }
         )
     points = [p for p in all_points if p["qualifies"]]
+    operator_ids = sorted({o for p in all_points if (o := evse_operator_id(p["evse"]))})
     if raw_points:
         total = len(points)
         free = sum(1 for p in points if p["status"] == "available")
@@ -198,6 +221,8 @@ def build_view(detail: dict[str, Any], plugs: list[str] | None = None, min_power
         "max_power_kw": max_power,
         "points": points,
         "all_points": all_points,
+        "operator": operator_name(detail),
+        "operator_id": ", ".join(operator_ids) or None,
         "opening_hours": (
             "24/7" if times.get("twentyFourSeven") else compress_opening_hours(detail.get("openingHours"))
         ),

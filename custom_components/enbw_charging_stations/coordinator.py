@@ -17,7 +17,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_chang
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import EnbwApi, EnbwApiError, EnbwAuthError, EnbwBlocked
+from .api import EnbwApi, EnbwApiError, EnbwAuthError, EnbwBlocked, EnbwNotFound
 from .const import (
     CONF_LAT_OVERRIDE,
     CONF_LON_OVERRIDE,
@@ -63,6 +63,10 @@ def issue_id(key: str) -> str:
     return f"station_paused_{key}"
 
 
+def gone_issue_id(key: str) -> str:
+    return f"station_gone_{key}"
+
+
 class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches the status of one charging station."""
 
@@ -81,6 +85,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.max_errors: int = get_protection(entry.options)[CONF_MAX_ERRORS]
         self.consecutive_errors = 0
         self.paused = False
+        self.gone = False  # EnBW answers 404 for this station while the rest of the API works
         self._backoff_until = 0.0  # monotonic; automatic refreshes wait until then
         # single flight: concurrent refresh requests (schedule, zone, button, action) share one fetch
         self._refresh_task: asyncio.Task[None] | None = None
@@ -105,6 +110,8 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._unsub_window: CALLBACK_TYPE | None = None
         self._unsub_cooldown: CALLBACK_TYPE | None = None
         self.last_fetch_monotonic: float = 0.0
+        # when a refresh first saw a charge point in its current status (per EVSE id or number)
+        self._status_since: dict[str, datetime] = {}
         super().__init__(
             hass,
             _LOGGER,
@@ -113,6 +120,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=None,  # refreshing is driven by the schedule (select entity), zone and button
         )
         ir.async_delete_issue(hass, DOMAIN, issue_id(self.key))  # fresh state after a reload
+        ir.async_delete_issue(hass, DOMAIN, gone_issue_id(self.key))
 
     # ---- refresh entry points
     def raise_if_rate_limited(self) -> None:
@@ -309,11 +317,15 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("Refresh of %s skipped: %s", self.key, err)
                 return self.data
             raise UpdateFailed(str(err)) from err
+        except EnbwNotFound as err:
+            await self._async_not_found()
+            raise UpdateFailed(f"EnBW does not know this station ({err})") from err
         except EnbwApiError as err:
             self._register_error()
             raise UpdateFailed(f"Fetching EnBW data failed ({err})") from err
         self._register_success()
         view = build_view(detail, self.plugs, self.min_power)
+        self._track_status_changes(previous, view, dt_util.utcnow())
         if view["lat"] is not None and view["lon"] is not None:
             self._live_location = (view["lat"], view["lon"])
         # read after the fetch: a manual request that joined meanwhile counts as well
@@ -324,6 +336,39 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "raw_points": len(detail.get("chargePoints") or []),
             "fetched": dt_util.utcnow(),
         }
+
+    # ---- a 404 for this station
+    async def _async_not_found(self) -> None:
+        """EnBW answered 404 for the station: is the station gone, or did the whole API move?
+
+        One extra area search around the station tells them apart (shared by all stations for a few
+        minutes). Gone: a repair notice for this station. Moved: the API-level notice (see ``__init__``)
+        explains it, so no notice per station. Not sure: handled like any other error.
+        """
+        location = self.location
+        alive = await self.api.async_check_alive(*location) if location else None
+        newly_gone = bool(alive) and not self.gone
+        if alive:
+            self.gone = True  # before the error is registered, so a pause does not add a second notice
+        self._register_error()
+        if newly_gone:
+            _LOGGER.warning(
+                "EnBW no longer knows station %s (%s, HTTP 404) while the rest of the API works; it was probably "
+                "re-registered under a new number. Remove it and add it again through the search",
+                self.station["name"],
+                self.station_id,
+            )
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                gone_issue_id(self.key),
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="station_gone",
+                translation_placeholders={"name": self.station["name"], "station_id": self.station_id},
+            )
+        elif alive is False:
+            _LOGGER.debug("Station %s: 404, but the whole API answers 404 (API moved?)", self.key)
 
     # ---- error protection
     def _register_error(self) -> None:
@@ -338,19 +383,21 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.consecutive_errors,
                 STATION_PROBE_MIN,
             )
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                issue_id(self.key),
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="station_paused",
-                translation_placeholders={
-                    "name": self.station["name"],
-                    "errors": str(self.consecutive_errors),
-                    "minutes": str(STATION_PROBE_MIN),
-                },
-            )
+            # A vanished station or a moved API has its own, clearer repair notice
+            if not (self.gone or self.api.api_moved):
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    issue_id(self.key),
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="station_paused",
+                    translation_placeholders={
+                        "name": self.station["name"],
+                        "errors": str(self.consecutive_errors),
+                        "minutes": str(STATION_PROBE_MIN),
+                    },
+                )
             self._unsub_probe = async_track_time_interval(
                 self.hass, self._async_probe, timedelta(minutes=STATION_PROBE_MIN)
             )
@@ -360,6 +407,10 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _register_success(self) -> None:
         self.consecutive_errors = 0
         self._backoff_until = 0.0
+        if self.gone:
+            self.gone = False
+            ir.async_delete_issue(self.hass, DOMAIN, gone_issue_id(self.key))
+            _LOGGER.info("EnBW knows station %s again", self.key)
         if self.paused:
             self.paused = False
             self._cancel("_unsub_probe")
@@ -376,6 +427,31 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         _LOGGER.debug("Paused station %s: trying again", self.key)
         await self._async_shared_refresh(manual=False)
+
+    # ---- status changes per charge point
+    @staticmethod
+    def point_key(point: dict[str, Any]) -> str:
+        return str(point["evse"] or point["number"])
+
+    def _track_status_changes(self, old: dict[str, Any] | None, new: dict[str, Any], now: datetime) -> None:
+        """Remember when a refresh saw a charge point change status (the change itself happened sometime before)."""
+        if old is None:
+            return
+        before = {self.point_key(p): p["status"] for p in old["all_points"]}
+        for point in new["all_points"]:
+            key = self.point_key(point)
+            if key in before and before[key] != point["status"]:
+                self._status_since[key] = now
+
+    def status_changed_at(self, key: str) -> datetime | None:
+        """When a refresh first saw the charge point in its current status; None if not seen to change yet."""
+        return self._status_since.get(key)
+
+    def restore_status_changed_at(self, key: str, status: str, since: datetime) -> None:
+        """After a restart: keep the moment from before, as long as the status is still the same."""
+        point = next((p for p in (self.view or {}).get("all_points", []) if self.point_key(p) == key), None)
+        if point and point["status"] == status and key not in self._status_since:
+            self._status_since[key] = since
 
     # ---- events
     def _person_names(self) -> list[str]:

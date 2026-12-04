@@ -43,6 +43,7 @@ def _station_diagnostics(c: StationCoordinator) -> dict[str, Any]:
             "consecutive_errors": c.consecutive_errors,
             "max_errors": c.max_errors,
             "paused": c.paused,
+            "gone": c.gone,
             "data_age_min": c.age_minutes(),
         },
         "settings": {
@@ -81,6 +82,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: EnbwCon
             "rate_limited": data.api.rate_limited,
             "paused_for_s": round(data.api.blocked_for),
             "auth_failed": data.api.auth_failed,
+            "api_moved": data.api.api_moved,
         },
         "unrecognized_statuses": unrecognized_statuses(),
         "stations": {key: _station_diagnostics(c) for key, c in data.coordinators.items()},
