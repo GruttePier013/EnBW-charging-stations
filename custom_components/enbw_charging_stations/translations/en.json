@@ -479,9 +479,6 @@
       "person_nearby": {
         "name": "Persons nearby"
       },
-      "person_distance": {
-        "name": "Person distance"
-      },
       "points_fetched": {
         "name": "Fetched charge points"
       },
@@ -502,6 +499,9 @@
       },
       "location": {
         "name": "Station on map"
+      },
+      "last_status_change": {
+        "name": "Last status change"
       }
     },
     "binary_sensor": {
@@ -524,11 +524,12 @@
         "state_attributes": {
           "event_type": {
             "state": {
-              "charge_point_available": "Charge point available"
+              "charge_point_available": "Charge point available",
+              "charge_point_occupied": "Charge point occupied"
             }
           }
         },
-        "name": "Charge point available"
+        "name": "Charge point changed"
       }
     },
     "button": {

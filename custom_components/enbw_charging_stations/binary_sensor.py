@@ -47,6 +47,8 @@ async def async_setup_entry(
 class Available(EnbwEntity, BinarySensorEntity):
     """On as soon as at least one (filtered) charge point is available and the station is not closed."""
 
+    _attr_entity_registry_enabled_default = False  # derived from the number of free charge points
+
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "availability")
 

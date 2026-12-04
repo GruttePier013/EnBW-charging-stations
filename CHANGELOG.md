@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.3.0
+Events now work with sporadic refreshing: they fire at every refresh and carry EnBW's time of the change. The entity set is slimmer: duplicates are disabled by default.
+
+### Added
+- **`charge_point_occupied` event** next to `charge_point_available`; the event entity (now *Charge point
+  changed*) mirrors both.
+- **`changed_at` and `previous_status` in the event data.** `changed_at` is EnBW's time of the change.
+- **Sensor *Last status change*** per station: the newest status change of any charge point, so a station
+  always has a value to show.
+
+### Removed
+- **The *Person distance* sensor.** The distance to the nearest person stays in the diagnostics download.
+  The old entity is removed from the entity registry.
+
+### Changed
+- **Disabled by default (new installations only):** *Available charge points*, *Availability (visual)*,
+  the binary *Availability*, *Location code* and *Fetched charge points*. They repeat the map sensor and
+  the charge points. Existing entities stay enabled; turn them off under *Entities* if you don't use them.
+- **New stations are named without postcode and country** ("Main Street 14, Exampletown"), so entity IDs
+  get shorter. Stations added earlier keep their name and IDs.
+- **Events fire at every refresh,** not only at a manual one (the first refresh after loading never
+  fires). A change is recognised by the status, or by EnBW's change time when the status looks the same
+  (free, taken and freed again between two refreshes). If you relied on events not firing at
+  automatic refreshes, check your automations.
+- **The event entity is unavailable while nobody is in the zone,** unless a refresh schedule is set,
+  because data is then only fetched at a manual refresh. The bus events fire either way.
+- The event entity is renamed *Charge point changed* (was *Charge point available*).
+
 ## 1.2.1
 Hotfix: `status_changed_at` was empty on most charge points.
 

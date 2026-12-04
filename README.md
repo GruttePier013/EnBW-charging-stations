@@ -50,7 +50,7 @@
 - 📍 **Smart refreshing:** only while a tracked person is in the station's zone, optionally only while
   approaching, per visit with a time limit. The default schedule is *Never*.
 - 🚶 **Companion app aware:** walking, running and cycling don't count as "on the way".
-- 🔔 **Events** when a manual refresh shows that a charge point became free, and when a person enters a zone.
+- 🔔 **Events** when a refresh shows that a charge point became free or occupied (with EnBW's time of the change), and when a person enters a zone.
 - 🏢 **Who runs it:** the operator of every station, as a diagnostic sensor and on the map marker.
 - 🕒 **Since when:** every charge point shows since when it has its current status (`status_changed_at`, taken from the time EnBW reports).
 - 🛡️ **Gentle on the API:** every call is spaced out, with back-off per station, a global pause on repeated
@@ -215,7 +215,8 @@ can **move the station's pin on the map**; *Restore EnBW position* resets it.
 ## Entities
 
 Entity IDs start with `enbw_chargepoint_<station>_`, for example
-`sensor.enbw_chargepoint_main_street_14_points_available`. Names follow the Home Assistant language
+`sensor.enbw_chargepoint_main_street_14_location`. New stations are named without postcode and country
+("Main Street 14, Exampletown"); stations added earlier keep their name and IDs. Names follow the Home Assistant language
 (English or Dutch); IDs are always English.
 
 ### Per station
@@ -223,14 +224,25 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 | Entity (ID suffix) | Content |
 |---|---|
 | **Station on map** (`location`) | street and house number, state `2/4 available`, the [map marker](#map-markers-see-at-a-glance-where-there-is-room); attributes `open`, `opening_hours`, `next_opening`, `next_closing`, `operator`, `operator_id` |
-| **Available charge points** (`points_available`) | number of free charge points (for automations and graphs) |
-| **Availability (visual)** (`availability_visual`) | one icon per charge point, e.g. `🅿️/⛔`: 🅿️ free, ⛔ occupied or closed, ⚫ fault, unknown or stale |
-| **Availability** (`availability`) | binary sensor: at least one charge point free |
 | **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown*; attribute `status_changed_at` is the time EnBW reports for the current status (if EnBW sends none, the moment a refresh first saw it change; empty until then) |
-| **Charge point available** (`event`) | event entity, see [Action and events](#action-and-events) |
+| **Charge point changed** (`event`) | event entity (types *available* and *occupied*), see [Action and events](#action-and-events); unavailable while nobody is in the zone, unless a refresh schedule is set |
+| **Last status change** (`last_status_change`) | timestamp of the newest status change of any charge point at the station (EnBW's time) |
 | **Persons nearby** (`person_nearby`), **Zone radius** (`zone_radius`) | who is in the zone, and how large the zone is |
 | **Refresh** (`refresh`), **Refresh schedule** (`refresh_schedule`) | manual refresh, and a fixed schedule (default *Never*) |
 | **Refresh in zone** (`zone_refresh`), **Refresh when approaching** (`zone_refresh_approach`), **Zone refresh interval** (`zone_refresh_interval`), **Stop zone refresh after** (`zone_refresh_stop`) | see [Refreshing near the station](#refreshing-near-the-station) |
+
+### Disabled by default
+
+These repeat what the map sensor and the charge points already say. Enable them under *Settings → Devices &
+services → EnBW Laadpalen → Entities* if you want them (stations that were set up before keep what they had):
+
+| Entity | Content |
+|---|---|
+| **Available charge points** (`points_available`) | number of free charge points (for graphs and automations); attributes `total`, `occupied` |
+| **Availability (visual)** (`availability_visual`) | one icon per charge point, e.g. `🅿️/⛔`: 🅿️ free, ⛔ occupied or closed, ⚫ fault, unknown or stale |
+| **Availability** (`availability`) | binary sensor: at least one charge point free |
+
+The distance to the nearest person is not an entity any more; it is part of the diagnostics download.
 
 ### Global
 
@@ -243,13 +255,13 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 | Entity | Content |
 |---|---|
 | Maximum power (`power_max`) | highest power of the station |
-| Person distance (`person_distance`) | km; attributes `person`, `in_zone`, `approaching` |
 | Connector types (`connector_types`) | *disabled by default* |
 | Paused after errors (`error_paused`) | binary sensor |
 | Consecutive errors (`error_count`) | *disabled by default* |
 | Distance (`distance`) | metres from your home location, *disabled by default* |
 | Operator (`operator`) | operator name, or the operator code of the EVSE ids; attributes `operator_name`, `operator_id` |
-| Location code (`id`), Fetched charge points (`points_fetched`), Data timestamp (`data_timestamp`) | |
+| Data timestamp (`data_timestamp`) | |
+| Location code (`id`), Fetched charge points (`points_fetched`) | *disabled by default* |
 
 ### Refresh schedules
 
@@ -284,10 +296,17 @@ If a tracked person's phone has the Companion app's *Detected activity* sensor e
 **Action** `enbw_charging_stations.refresh` refreshes immediately: without a target (`data: {}`)
 all stations; with a target (devices, entities or area, selectable in the UI) only those.
 
-**Event** `enbw_charging_stations_charge_point_available` fires when a **manual refresh** (button or
-action) shows that a charge point became free (it was occupied, unknown or out of service).
-*Free to free* and automatic refreshes don't fire it. Data: `station_id`, `station_name`,
-`charge_point`, `number`, `evse`, `power_kw`, `connectors`, `available`, `total`, `persons`.
+**Events** `enbw_charging_stations_charge_point_available` and `enbw_charging_stations_charge_point_occupied`
+fire at **every refresh** (automatic, zone, manual or action) that shows a charge point became free or
+occupied since the previous one. The first refresh after loading never fires. A change is recognised by
+the status, or by EnBW's own change time when the status looks the same (it changed and changed back
+in between). Moves to or from *unknown* and *out of service* fire only *available*. Data: `station_id`,
+`station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`, `available`, `total`,
+`changed_at` (EnBW's time of the change, if sent), `previous_status`, `persons`.
+
+The event entity (*Charge point changed*) mirrors both events. It is **unavailable** while nobody is in
+the zone, because data is then only fetched at a manual refresh; with a refresh schedule it stays
+available. The bus events fire either way, so use them as trigger in automations.
 
 ```yaml
 triggers:
@@ -334,7 +353,7 @@ by one extra area search around the station, shared by all stations for a few mi
 itself fails, the problem is treated as an ordinary error (*Station paused* after the error limit).
 
 **Stale data:** if the last successful update is older than 1 day (for example with schedule *Never*),
-*Availability (visual)* shows ⚫ and the map marker becomes a grey question mark.
+the map marker becomes a grey question mark (and *Availability (visual)*, if you enabled it, shows ⚫).
 
 **Diagnostics:** *Devices & services → EnBW Laadpalen → ⋮ → Download diagnostics* contains the
 configuration, API health, the zone/visit state and the raw EnBW answer per station. Because diagnostics

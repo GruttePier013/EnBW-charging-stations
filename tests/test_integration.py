@@ -1,6 +1,8 @@
 """Integration tests: setup, entities, flows, error protection, events (EnBW mocked)."""
 
 import re
+from contextlib import ExitStack
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -8,8 +10,11 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.enbw_charging_stations import binary_sensor as binary_sensor_platform
+from custom_components.enbw_charging_stations import sensor as sensor_platform
 from custom_components.enbw_charging_stations.api import AddressNotFound
 from custom_components.enbw_charging_stations.const import API_BASE, DOMAIN, PDOK_SUGGEST_URL, PDOK_URL
+from custom_components.enbw_charging_stations.diagnostics import async_get_config_entry_diagnostics
 
 from .test_parser import DETAIL
 
@@ -32,10 +37,24 @@ def entry(**options):
     )
 
 
-async def setup(hass, e):
+# Entities that are disabled by default for new installations; most tests read their states.
+DISABLED_BY_DEFAULT = (
+    (sensor_platform.FreePoints, "points_available"),
+    (sensor_platform.AvailabilityVisual, "availability_visual"),
+    (sensor_platform.FetchedCount, "points_fetched"),
+    (sensor_platform.StationId, "id"),
+    (binary_sensor_platform.Available, "availability"),
+)
+
+
+async def setup(hass, e, *, real_defaults=False):
     e.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(e.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    with ExitStack() as stack:
+        if not real_defaults:
+            for cls, _key in DISABLED_BY_DEFAULT:
+                stack.enter_context(patch.object(cls, "_attr_entity_registry_enabled_default", True))
+        assert await hass.config_entries.async_setup(e.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def eid(hass, platform, key):
@@ -571,7 +590,7 @@ async def test_default_device_name_has_no_postcode(hass: HomeAssistant, aioclien
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "manual"})
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"station_ids": "123"})
     name_key = next(k for k in r["data_schema"].schema if k == "name")
-    assert name_key.default() == "Voorbeeldlaan 14, Voorbeeldstad, NL"
+    assert name_key.default() == "Voorbeeldlaan 14, Voorbeeldstad"  # no postcode, no country
 
 
 # ---------------------------------------------------------------- error protection and API behaviour
@@ -952,74 +971,74 @@ async def test_api_paused_skips_automatic_refresh(hass: HomeAssistant, aioclient
 
 
 # ---------------------------------------------------------------- event: charge point freed
-async def test_freed_charge_point_event(hass: HomeAssistant, aioclient_mock):
+async def test_changed_charge_point_events(hass: HomeAssistant, aioclient_mock):
     from pytest_homeassistant_custom_component.common import async_capture_events
 
-    from custom_components.enbw_charging_stations.const import EVENT_CHARGE_POINT_AVAILABLE
+    from custom_components.enbw_charging_stations.const import (
+        EVENT_CHARGE_POINT_AVAILABLE,
+        EVENT_CHARGE_POINT_OCCUPIED,
+    )
 
     aioclient_mock.get(DETAIL_URL, json=DETAIL)
     e = entry()
     await setup(hass, e)
     coordinator = e.runtime_data.coordinators["123"]
-    events = async_capture_events(hass, EVENT_CHARGE_POINT_AVAILABLE)
+    freed_events = async_capture_events(hass, EVENT_CHARGE_POINT_AVAILABLE)
+    taken_events = async_capture_events(hass, EVENT_CHARGE_POINT_OCCUPIED)
     points = DETAIL["chargePoints"]
-    freed = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "AVAILABLE"}, *points[2:]]}
-    unknown = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "UNKNOWN"}, *points[2:]]}
-    press = {"entity_id": eid(hass, "button", "refresh")}
 
-    async def manual(payload):
+    def variant(status):
+        return {**DETAIL, "chargePoints": [points[0], {**points[1], "status": status}, *points[2:]]}
+
+    async def refresh(payload, *, manual=False):
         aioclient_mock.clear_requests()
         aioclient_mock.get(DETAIL_URL, json=payload)
-        await hass.services.async_call("button", "press", press, blocking=True)
+        if manual:
+            await hass.services.async_call(
+                "button", "press", {"entity_id": eid(hass, "button", "refresh")}, blocking=True
+            )
+        else:
+            await coordinator.async_auto_refresh()
         await hass.async_block_till_done()
 
-    # automatic refresh, nobody in the zone: no event
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(DETAIL_URL, json=freed)
-    await coordinator.async_auto_refresh()
-    assert events == []
+    # an automatic refresh fires too (nobody in the zone)
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1 and taken_events == []
+    assert freed_events[0].data["persons"] == [] and freed_events[0].data["previous_status"] == "occupied"
+    assert freed_events[0].data["changed_at"] is None  # no EnBW timestamp in this payload
 
-    # manual refresh (button/action): the event fires without anyone in the zone
-    await manual(DETAIL)  # occupied again
-    await manual(freed)
-    assert len(events) == 1 and events[0].data["persons"] == []
+    # and the other way round: occupied
+    await refresh(DETAIL, manual=True)
+    assert len(taken_events) == 1 and taken_events[0].data["charge_point"] == "Charge point 2 - 150kW"
 
-    # unknown -> available counts as well
-    events.clear()
-    await manual(unknown)
-    await manual(freed)
-    assert len(events) == 1
+    # unknown -> available counts, unknown -> occupied does not
+    freed_events.clear()
+    taken_events.clear()
+    await refresh(variant("UNKNOWN"))
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1
+    await refresh(variant("UNKNOWN"))
+    await refresh(DETAIL)
+    assert taken_events == []
 
     # with someone in the zone the event lists the persons
-    events.clear()
-    await manual(DETAIL)
+    freed_events.clear()
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
     await hass.async_block_till_done(wait_background_tasks=True)
-    await manual(freed)
-    assert len(events) == 1
-    data = events[0].data
-    assert data["station_id"] == "123" and data["charge_point"] == "Charge point 2 - 150kW"
-    assert data["persons"] == ["Alice"] and data["available"] == 3 and data["total"] == 4
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1
+    data = freed_events[0].data
+    assert data["station_id"] == "123" and data["persons"] == ["Alice"]
+    assert data["available"] == 3 and data["total"] == 4
     assert hass.states.get(eid(hass, "event", "event")).attributes["event_type"] == "charge_point_available"
 
-    # available -> available is skipped
-    events.clear()
-    await manual(freed)
-    assert events == []
-
-    # out of service -> available fires
-    broken = {**DETAIL, "chargePoints": [points[0], {**points[1], "status": "OUT_OF_SERVICE"}, *points[2:]]}
-    await manual(broken)
-    await manual(freed)
-    assert len(events) == 1
-
-    # an automatic refresh never fires, not even with someone in the zone
-    events.clear()
-    await manual(DETAIL)
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(DETAIL_URL, json=freed)
-    await coordinator.async_auto_refresh()
-    assert events == []
+    # available -> available is skipped; out of service -> available fires
+    freed_events.clear()
+    await refresh(variant("AVAILABLE"))
+    assert freed_events == []
+    await refresh(variant("OUT_OF_SERVICE"))
+    await refresh(variant("AVAILABLE"))
+    assert len(freed_events) == 1
 
 
 async def test_old_unique_ids_are_migrated_and_open_sensor_removed(hass: HomeAssistant, aioclient_mock):
@@ -1047,7 +1066,6 @@ async def test_old_unique_ids_are_migrated_and_open_sensor_removed(hass: HomeAss
             assert reg.async_get_entity_id(platform, DOMAIN, f"123_{key}") is None, (platform, key)
     for platform, key in [
         ("sensor", "points_available"),
-        ("sensor", "person_distance"),
         ("sensor", "data_timestamp"),
         ("binary_sensor", "availability"),
         ("binary_sensor", "error_paused"),
@@ -1057,6 +1075,7 @@ async def test_old_unique_ids_are_migrated_and_open_sensor_removed(hass: HomeAss
     ]:
         assert eid(hass, platform, key), (platform, key)
     assert eid(hass, "binary_sensor", "open") is None
+    assert eid(hass, "sensor", "person_distance") is None  # the sensor is gone, also when it was registered before
 
 
 async def test_entity_ids_start_with_prefix(hass: HomeAssistant, aioclient_mock):
@@ -1067,20 +1086,15 @@ async def test_entity_ids_start_with_prefix(hass: HomeAssistant, aioclient_mock)
 
 
 # ---------------------------------------------------------------- distance to nearest person and approach-only
-async def test_nearest_person_distance_sensor(hass: HomeAssistant, aioclient_mock):
+async def test_nearest_person_distance_is_no_entity_but_stays_in_the_diagnostics(hass: HomeAssistant, aioclient_mock):
     aioclient_mock.get(DETAIL_URL, json=DETAIL)
-    await setup(hass, entry())
-    sensor = eid(hass, "sensor", "person_distance")
-    assert hass.states.get(sensor).state == "unknown"
+    e = entry()
+    await setup(hass, e)
+    assert eid(hass, "sensor", "person_distance") is None
     hass.states.async_set("person.alice", "not_home", {"latitude": 53.0, "longitude": 6.0, "friendly_name": "Alice"})
     await hass.async_block_till_done(wait_background_tasks=True)
-    st = hass.states.get(sensor)
-    assert float(st.state) > 50 and float(st.state) % 1 == 0  # far away: rounded to whole kilometers (state in km)
-    assert st.attributes["person"] == "Alice" and st.attributes["in_zone"] is False
-    hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
-    await hass.async_block_till_done(wait_background_tasks=True)
-    st = hass.states.get(sensor)
-    assert float(st.state) == 0.01 and st.attributes["in_zone"] is True  # 13 m, rounded to 10 m = 0.01 km
+    proximity = (await async_get_config_entry_diagnostics(hass, e))["stations"]["123"]["proximity"]
+    assert proximity["nearest_m"] > 50000 and proximity["nearest_entity"] == "person_1"  # anonymised
 
 
 async def test_zone_refresh_only_while_approaching(hass: HomeAssistant, aioclient_mock, monkeypatch, freezer):
@@ -1265,7 +1279,7 @@ async def test_tracker_named_after_street_and_diagnostic_categories(hass: HomeAs
     assert tracker.entity_id == "sensor.enbw_chargepoint_proefstraat_location"
     # HA 2026.10+ puts the device name in front when it differs from the street ("Proefstraat Voorbeeldlaan 14")
     assert hass.states.get(tracker.entity_id).name.endswith("Voorbeeldlaan 14")
-    for key in ("power_max", "person_distance", "connector_types"):
+    for key in ("power_max", "connector_types"):
         assert reg.async_get(eid(hass, "sensor", key)).entity_category is EntityCategory.DIAGNOSTIC
     assert reg.async_get(eid(hass, "sensor", "connector_types")).disabled_by is not None
 

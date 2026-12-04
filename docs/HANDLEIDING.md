@@ -176,26 +176,31 @@ Het icoon en logo van de integratie zijn zichtbaar vanaf Home Assistant 2026.3; 
 ## 6. Entiteiten per laadpaal
 
 Alle entiteit-id's beginnen met `enbw_chargepoint_<laadpaal>_`, bijvoorbeeld
-`sensor.enbw_chargepoint_voorbeeldlaan_14_points_available`. De namen volgen de taal van Home Assistant;
+`sensor.enbw_chargepoint_voorbeeldlaan_14_location`. Nieuwe laadpalen krijgen een naam zonder postcode en
+land ("Voorbeeldlaan 14, Voorbeeldstad"); eerder toegevoegde laadpalen houden hun naam en id's. De namen volgen de taal van Home Assistant;
 de id's zijn altijd Engels.
 
 | Entiteit (id-suffix) | Inhoud |
 |---|---|
 | **Laadpaal op kaart** (`location`) | straat en huisnummer, status `2/4 available`, de [kaartmarker](#markers-op-de-kaart-zie-in-een-oogopslag-waar-plek-is); attributen `open`, `opening_hours`, `next_opening`, `next_closing`, `operator`, `operator_id` |
-| **Beschikbare laadpunten** (`points_available`) | aantal vrije laadpunten, voor automatiseringen en grafieken |
-| **Beschikbaarheid (visueel)** (`availability_visual`) | één icoon per laadpunt, bijv. `🅿️/⛔`: 🅿️ vrij, ⛔ bezet of gesloten, ⚫ storing, onbekend of verouderd |
-| **Beschikbaar** (`availability`) | aan zodra minstens één laadpunt vrij is |
 | **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is het tijdstip dat EnBW opgeeft voor de huidige status (stuurt EnBW dat niet mee, dan het moment dat een verversing de verandering zag; tot dan leeg) |
-| **Laadpunt vrijgekomen** (`event`) | gebeurtenis-entiteit, zie stap 9 |
+| **Laadpunt gewijzigd** (`event`) | gebeurtenis-entiteit (typen *vrijgekomen* en *bezet*), zie stap 9; niet beschikbaar zolang niemand in de zone is, tenzij een vernieuwingsfrequentie is ingesteld |
+| **Laatste statuswijziging** (`last_status_change`) | tijdstempel van de nieuwste statuswijziging van een laadpunt bij deze laadpaal (tijd van EnBW) |
 | **Personen nabij** (`person_nearby`), **Zone radius** (`zone_radius`) | wie er in de zone is, en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |
 | **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 7 |
 | **Alle laadpalen vernieuwen** | één knop voor alle laadpalen tegelijk |
 
-**Diagnose** (verborgen onder *Diagnose* op het apparaat): exploitant (naam, of de exploitantcode van de EVSE-id's), maximaal vermogen, afstand tot persoon
-(km, met attributen `person`, `in_zone`, `approaching`), gepauzeerd, opgehaalde laadpunten,
-bijgewerkt, locatiecode. Standaard uitgeschakeld: connectortypen, opeenvolgende fouten en afstand
-(meters vanaf je thuislocatie).
+**Diagnose** (verborgen onder *Diagnose* op het apparaat): exploitant (naam, of de exploitantcode van de EVSE-id's), maximaal vermogen, gepauzeerd en
+bijgewerkt. Standaard uitgeschakeld: connectortypen, opeenvolgende fouten, afstand (meters vanaf je
+thuislocatie), opgehaalde laadpunten en locatiecode. De afstand tot de dichtstbijzijnde persoon is
+geen entiteit meer, maar zit in de diagnostiek.
+
+**Standaard uitgeschakeld, want ze herhalen wat de kaartsensor en de laadpunten al zeggen:**
+*Beschikbare laadpunten* (`points_available`, aantal vrij, voor grafieken), *Beschikbaarheid
+(visueel)* (`availability_visual`, één icoon per laadpunt) en *Beschikbaar* (`availability`, aan als
+minstens één laadpunt vrij is). Zet ze aan onder *Instellingen → Apparaten en diensten → EnBW Laadpalen
+→ Entiteiten* als je ze wilt (laadpalen die al waren ingesteld houden wat ze hadden).
 
 **Schema's voor de vernieuwingsfrequentie:** *Nooit* (standaard), *Dagelijks (06:00)*, *Ieder uur*,
 *Elke 30 min (06–09 uur)*, *Elke 30 min (16–19 uur)*, *Elke 15 min*, *Elke 5 min*,
@@ -231,11 +236,19 @@ aan staan, dan gebruikt de integratie die automatisch:
 **Actie** `enbw_charging_stations.refresh` ververst direct. Zonder doel (`data: {}`) alle laadpalen;
 met een doel (apparaten, entiteiten of gebied, te kiezen in de UI) alleen de gekozen laadpalen.
 
-**Gebeurtenis** `enbw_charging_stations_charge_point_available`: een **handmatige verversing**
-(knop of actie) laat zien dat een laadpunt vrij is geworden (het was bezet, onbekend of buiten
-werking). *Vrij naar vrij* en automatische verversingen geven geen gebeurtenis. Gegevens:
-`station_id`, `station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`,
-`available`, `total`, `persons`.
+**Gebeurtenissen** `enbw_charging_stations_charge_point_available` en
+`enbw_charging_stations_charge_point_occupied` gaan af bij **elke verversing** (automatisch, zone,
+handmatig of actie) die laat zien dat een laadpunt vrij of bezet is geworden sinds de vorige. De eerste
+verversing na het laden geeft niets. Een wijziging wordt herkend aan de status, of aan het eigen
+wijzigingstijdstip van EnBW als de status gelijk lijkt (hij is tussendoor veranderd en teruggegaan).
+Van of naar *onbekend* en *buiten werking* komt alleen *vrijgekomen*. Gegevens: `station_id`,
+`station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`, `available`, `total`,
+`changed_at` (tijd van de wijziging volgens EnBW, indien meegestuurd), `previous_status`, `persons`.
+
+De evententiteit (*Laadpunt gewijzigd*) toont beide gebeurtenissen. Hij is **niet beschikbaar** zolang
+niemand in de zone is, want dan worden alleen bij een handmatige verversing gegevens opgehaald; met een
+vernieuwingsfrequentie blijft hij beschikbaar. De gebeurtenissen zelf gaan altijd af: gebruik die als
+trigger in automatiseringen.
 
 Melding op je telefoon:
 

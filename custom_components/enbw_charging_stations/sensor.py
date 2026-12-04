@@ -42,10 +42,10 @@ async def async_setup_entry(
             PlugTypes(c),
             MaxPower(c),
             NearbyPersons(c),
-            NearestPersonDistance(c),
             FetchedCount(c),
             ErrorCount(c),
             LastUpdate(c),
+            LastStatusChange(c),
             StationId(c),
             Operator(c),
         ]
@@ -89,6 +89,7 @@ class FreePoints(EnbwEntity, SensorEntity):
 
     _attr_icon = "mdi:ev-plug-type2"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_registry_enabled_default = False  # the map sensor and the charge points say the same
 
     def __init__(self, coordinator: StationCoordinator) -> None:
         super().__init__(coordinator, "points_available")
@@ -106,6 +107,8 @@ class FreePoints(EnbwEntity, SensorEntity):
 
 class AvailabilityVisual(EnbwEntity, SensorEntity):
     """One icon per charge point, e.g. '🅿️/⛔': 🅿️ available, ⛔ occupied or closed, ⚫ something wrong."""
+
+    _attr_entity_registry_enabled_default = False  # only a different way to show the map sensor's state
 
     _LEGEND = {
         "🅿️": "Charge point available",
@@ -216,44 +219,11 @@ class NearbyPersons(EnbwEntity, SensorEntity):
         }
 
 
-class NearestPersonDistance(EnbwEntity, SensorEntity):
-    """Distance in km from the station to the nearest tracked person (anywhere, not only in the zone)."""
-
-    _attr_device_class = SensorDeviceClass.DISTANCE
-    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
-    _attr_suggested_display_precision = 1
-    _attr_icon = "mdi:map-marker-distance"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coordinator: StationCoordinator) -> None:
-        super().__init__(coordinator, "person_distance")
-
-    @property
-    def available(self) -> bool:
-        return True  # independent of whether EnBW answers
-
-    @property
-    def native_value(self) -> float | None:
-        meters = self.coordinator.nearest_m
-        return None if meters is None else round(meters / 1000, 3)  # full precision; shown with 1 decimal
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        c = self.coordinator
-        entity_id = c.nearest_entity
-        state = self.hass.states.get(entity_id) if entity_id else None
-        return {
-            "person": (state.attributes.get("friendly_name") if state else None) or entity_id,
-            "entity_id": entity_id,
-            "in_zone": bool(entity_id and entity_id in c.nearby),
-            "approaching": c.approaching,
-        }
-
-
 class FetchedCount(EnbwEntity, SensorEntity):
     """Number of charge points the last API call returned (before the connector/power filter)."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
     _attr_icon = "mdi:counter"
 
     def __init__(self, coordinator: StationCoordinator) -> None:
@@ -310,6 +280,25 @@ class LastUpdate(EnbwEntity, SensorEntity):
         return self.coordinator.data["fetched"] if self.coordinator.data else None
 
 
+class LastStatusChange(EnbwEntity, SensorEntity):
+    """Newest status change of any charge point (EnBW's time; observed time when EnBW sends none)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: StationCoordinator) -> None:
+        super().__init__(coordinator, "last_status_change")
+
+    @property
+    def native_value(self) -> datetime | None:
+        c = self.coordinator
+        moments: list[datetime] = []
+        for point in (c.view or {}).get("all_points", []):
+            since = dt_util.parse_datetime(point["status_since"]) if point.get("status_since") else None
+            if since := since or c.status_changed_at(c.point_key(point)):
+                moments.append(since)
+        return max(moments, default=None)
+
+
 class _Metadata(EnbwEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
@@ -338,7 +327,6 @@ class Operator(_Metadata):
 class StationId(_Metadata):
     """Location code (EnBW stationId) of the station, plus the EVSE ids of its charge points."""
 
-    _attr_entity_registry_enabled_default = True
     _attr_icon = "mdi:barcode"
 
     def __init__(self, coordinator: StationCoordinator) -> None:
