@@ -479,9 +479,6 @@
       "person_nearby": {
         "name": "Personen nabij"
       },
-      "person_distance": {
-        "name": "Afstand tot persoon"
-      },
       "points_fetched": {
         "name": "Opgehaalde laadpunten"
       },

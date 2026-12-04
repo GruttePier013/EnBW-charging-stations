@@ -374,3 +374,28 @@ async def test_event_entity_stays_available_with_a_refresh_schedule(hass: HomeAs
     coordinator.set_schedule("never")
     await hass.async_block_till_done()
     assert hass.states.get(event_id).state == "unavailable"
+
+
+# ---- 1.3.0: slimmer entity set
+async def test_duplicate_entities_are_disabled_by_default(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await setup(hass, entry(), real_defaults=True)
+    reg = er.async_get(hass)
+    for platform, key in [
+        ("sensor", "points_available"),
+        ("sensor", "availability_visual"),
+        ("sensor", "points_fetched"),
+        ("sensor", "id"),
+        ("binary_sensor", "availability"),
+    ]:
+        assert reg.async_get(eid(hass, platform, key)).disabled_by is not None, key
+        assert hass.states.get(eid(hass, platform, key)) is None, key
+    for platform, key in [
+        ("sensor", "location"),
+        ("sensor", "operator"),
+        ("sensor", "last_status_change"),
+        ("sensor", "person_nearby"),
+        ("binary_sensor", "point_A"),
+        ("event", "event"),
+    ]:
+        assert reg.async_get(eid(hass, platform, key)).disabled_by is None, key

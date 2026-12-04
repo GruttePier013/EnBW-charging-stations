@@ -172,7 +172,7 @@ def _api_key_schema(default: str = "") -> vol.Schema:
 
 def _station_name(raw: dict[str, Any] | None, sid: str) -> str:
     address = (raw or {}).get("shortAddress")
-    return clean_address(str(address)) if address else f"Station {sid}"
+    return list_label(clean_address(str(address))) if address else f"Station {sid}"  # no postcode, no country
 
 
 class StationFlowMixin:

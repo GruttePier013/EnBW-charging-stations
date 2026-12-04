@@ -190,6 +190,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> bool
         if old := ent_reg.async_get_entity_id("sensor", DOMAIN, f"{key}_points"):
             ent_reg.async_remove(old)
 
+    # The 'Person distance' sensor is gone (the distance stays available in the diagnostics)
+    for key in coordinators:
+        if old := ent_reg.async_get_entity_id("sensor", DOMAIN, f"{key}_person_distance"):
+            ent_reg.async_remove(old)
+
     # The map marker used to be a device tracker; it is a sensor now
     for key in coordinators:
         if old := ent_reg.async_get_entity_id("device_tracker", DOMAIN, f"{key}_location"):

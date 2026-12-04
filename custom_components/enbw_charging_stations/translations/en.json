@@ -479,9 +479,6 @@
       "person_nearby": {
         "name": "Persons nearby"
       },
-      "person_distance": {
-        "name": "Person distance"
-      },
       "points_fetched": {
         "name": "Fetched charge points"
       },
