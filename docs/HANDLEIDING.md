@@ -1,24 +1,91 @@
 # Handleiding: EnBW Laadpalen in Home Assistant
 
-Deze handleiding gaat stap voor stap van installatie tot een dashboard dat laat zien welke
-EnBW-laadpunten vrij zijn, met een melding zodra er plek komt. Reken op 10 tot 15 minuten.
+Zie in Home Assistant **welke laadpunten nu vrij zijn**, bij EnBW zelf én bij alle andere laadnetwerken op
+de laadstationkaart van EnBW. Deze handleiding gaat stap voor stap van installatie tot een kaart met
+markers en een melding zodra er plek komt. Reken op 10 tot 15 minuten.
+
+> [!IMPORTANT]
+> **Onofficiële integratie.** De integratie gebruikt dezelfde API als de openbare laadstationkaart van EnBW,
+> met de sleutel die je eigen browser van die pagina krijgt. EnBW publiceert voor die API geen
+> ontwikkelaarsvoorwaarden of licentie. Gebruik hem alleen voor jezelf, niet commercieel, en op eigen
+> risico. Lees de [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens) voordat je installeert.
+
+## Wat kan het?
+
+- 🔌 **Vrije laadpunten per laadpaal**, met de status van elk laadpunt, het vermogen, de connectoren en de openingstijden.
+- 🌍 **Elke laadpaal op de kaart van EnBW, van welke exploitant ook.** Niet alleen EnBW-palen: de kaart toont
+  ook de palen van veel andere netwerken (zie [Welke laadpalen werken er?](#welke-laadpalen-werken-er)).
+- 🗺️ **Beschikbaarheidsmarkers op de kaart van Home Assistant:** twee vinkjes, één vinkje, rood kruis of vraagteken,
+  zodat je in één oogopslag ziet waar plek is (zie [Markers op de kaart](#markers-op-de-kaart-zie-in-een-oogopslag-waar-plek-is)).
+- 🔍 **Zoeken op de kaart** op plaats of adres (typefouten in een straatnaam worden gecorrigeerd), of toevoegen met het stationsnummer.
+- 📍 **Slim verversen:** alleen als een gevolgde persoon in de zone van de laadpaal is, eventueel alleen bij naderen,
+  per bezoek met een tijdslimiet. Het standaardschema is *Nooit*.
+- 🚶 **Companion-app bewust:** lopen, hardlopen en fietsen tellen niet als "onderweg".
+- 🔔 **Gebeurtenissen** als een handmatige verversing laat zien dat een laadpunt vrij is geworden, en als een persoon een zone binnenkomt.
+- 🛡️ **Zuinig voor de API:** elke aanroep wordt gespreid, met back-off per laadpaal, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
+- 🩺 **Reparaties en diagnostiek:** gepauzeerde laadpalen en API-problemen staan onder *Reparaties*; de diagnostiek bevat het ruwe API-antwoord, met afgeschermde sleutel.
+
+## Markers op de kaart: zie in een oogopslag waar plek is
+
+Elke laadpaal krijgt een kaartsensor met `latitude` en `longitude`, en een plaatje dat meeverandert met de
+beschikbaarheid. Zet de sensoren op een **Kaart-kaart** en je ziet voor je vertrekt welke laadpalen plek hebben:
+
+| <img src="../custom_components/enbw_charging_stations/static/station_available_2.png" width="96" alt="Twee vinkjes"> | <img src="../custom_components/enbw_charging_stations/static/station_available.png" width="96" alt="Eén vinkje"> | <img src="../custom_components/enbw_charging_stations/static/station_unavailable.png" width="96" alt="Rood kruis"> | <img src="../custom_components/enbw_charging_stations/static/station_unknown.png" width="96" alt="Vraagteken"> |
+|:---:|:---:|:---:|:---:|
+| **2 of meer** laadpunten vrij | **1** laadpunt vrij | **Vol** (niets vrij) of gesloten | **Onbekend:** geen gegevens, of ouder dan 1 dag |
+
+- De marker verandert bij elke verversing. Zijn de gegevens ouder dan 1 dag, dan wordt het een grijs vraagteken,
+  zodat een oud "vrij" je niet misleidt.
+- De plaatjes zijn kleine bestanden die bij de integratie horen en door je eigen Home Assistant worden geleverd:
+  er wordt niets van internet geladen.
+- De status van dezelfde sensor is leesbare tekst, zoals `2/10 available`, met attributen (`open`,
+  `opening_hours`, `next_opening`, `next_closing`, …) die je in kaarten en templates kunt gebruiken.
+- Liever het gewone icoon? Zet *Gebruik het beschikbaarheidsplaatje op de HA-kaart* uit onder
+  *Configureren → Instellingen*.
+
+Een Kaart-kaart met twee laadpalen en een persoon (de entiteit-id's beginnen met de naam die je de laadpaal gaf):
+
+```yaml
+type: map
+entities:
+  - entity: sensor.enbw_chargepoint_voorbeeldlaan_14_location
+  - entity: sensor.enbw_chargepoint_stationsplein_3_location
+  - entity: person.alice
+```
+
+---
 
 **Inhoud**
 
-1. [Wat je nodig hebt](#1-wat-je-nodig-hebt)
-2. [Hoe het werkt](#2-hoe-het-werkt)
-3. [Installeren](#3-installeren)
-4. [API-sleutel en standaardwaarden](#4-api-sleutel-en-standaardwaarden)
-5. [Laadpalen toevoegen](#5-laadpalen-toevoegen)
-6. [Laadpalen op de kaart](#6-laadpalen-op-de-kaart)
-7. [Entiteiten per laadpaal](#7-entiteiten-per-laadpaal)
-8. [Verversen in de zone](#8-verversen-in-de-zone)
-9. [Activiteit van de Companion-app](#9-activiteit-van-de-companion-app)
-10. [Actie en gebeurtenissen](#10-actie-en-gebeurtenissen)
-11. [Foutbeveiliging](#11-foutbeveiliging)
-12. [Problemen oplossen](#12-problemen-oplossen)
+1. [Welke laadpalen werken er?](#welke-laadpalen-werken-er)
+2. [Wat je nodig hebt](#1-wat-je-nodig-hebt)
+3. [Hoe het werkt](#2-hoe-het-werkt)
+4. [Installeren](#3-installeren)
+5. [API-sleutel en standaardwaarden](#4-api-sleutel-en-standaardwaarden)
+6. [Laadpalen toevoegen](#5-laadpalen-toevoegen)
+7. [Entiteiten per laadpaal](#6-entiteiten-per-laadpaal)
+8. [Verversen in de zone](#7-verversen-in-de-zone)
+9. [Activiteit van de Companion-app](#8-activiteit-van-de-companion-app)
+10. [Actie en gebeurtenissen](#9-actie-en-gebeurtenissen)
+11. [Foutbeveiliging](#10-foutbeveiliging)
+12. [Problemen oplossen](#11-problemen-oplossen)
+13. [Veelgestelde vragen](#veelgestelde-vragen)
+14. [Disclaimer en gebruik van de EnBW-gegevens](#disclaimer-en-gebruik-van-de-enbw-gegevens)
 
 ---
+
+## Welke laadpalen werken er?
+
+**Elke laadpaal die de laadstationkaart van EnBW toont, van welke exploitant ook.** Naast de eigen palen toont
+de kaart die van roamingpartners (volgens EnBW honderden andere exploitanten in 17 Europese landen). Je kunt
+ze allemaal toevoegen: zoek op plaats of adres, of voer het stationsnummer in.
+
+- **De live status hangt af van de exploitant.** De integratie toont wat EnBW van de exploitant ontvangt. Een
+  laadpaal of laadpunt zonder live status staat als *Onbekend*.
+- **Adres zoeken is Nederlands.** Dat gebruikt de Nederlandse PDOK-dienst. Voor laadpalen elders gebruik je
+  *Laadpaal toevoegen via stationsnummer* (de locatiecode).
+- **Begrippen:** een *laadpaal* is een locatie (één apparaat in Home Assistant); een *laadpunt* is één
+  aansluitpunt bij die laadpaal.
 
 ## 1. Wat je nodig hebt
 
@@ -28,12 +95,15 @@ EnBW-laadpunten vrij zijn, met een melding zodra er plek komt. Reken op 10 tot 1
 
 ## 2. Hoe het werkt
 
-De integratie vraagt de beschikbaarheid op bij de EnBW-API. Om die API niet onnodig te belasten,
-staat de **vernieuwingsfrequentie standaard op *Nooit***. Er wordt alleen ververst als:
+Je rijdt naar een laadpaal en hij is vol. De app van EnBW kan het vooraf zeggen, maar dan moet je hem openen.
+Deze integratie zet de beschikbaarheid in Home Assistant, op een dashboard of de kaart, met een melding zodra
+er plek is, en ververst automatisch alleen als **iemand onderweg of in de buurt is**.
+
+Om de API niet onnodig te belasten, staat de **vernieuwingsfrequentie standaard op *Nooit***. Er wordt alleen ververst als:
 
 - je op **Vernieuwen** drukt of de actie `enbw_charging_stations.refresh` gebruikt;
 - een vast **schema** loopt dat je zelf kiest;
-- een gevolgde **persoon in de zone** van een laadpaal is (stap 8).
+- een gevolgde **persoon in de zone** van een laadpaal is (stap 7).
 
 ## 3. Installeren
 
@@ -54,10 +124,16 @@ Het icoon en logo van de integratie zijn zichtbaar vanaf Home Assistant 2026.3; 
 
 ## 4. API-sleutel en standaardwaarden
 
-1. **API-sleutel** (eenmalig, geldt voor alle laadpalen). EnBW biedt geen publieke registratie.
-   Gebruik de sleutel die de EnBW-laadstationkaart in je browser meestuurt (header
-   `Ocp-Apim-Subscription-Key`). Wordt de sleutel later geweigerd, dan vraagt Home Assistant
-   vanzelf om opnieuw te verifiëren.
+1. **API-sleutel** (eenmalig, geldt voor alle laadpalen). EnBW biedt geen publieke registratie, dus je
+   gebruikt de sleutel die de eigen laadstationkaart in je browser meestuurt:
+   1. Open de [laadstationkaart van EnBW](https://www.enbw.com/elektromobilitaet/unterwegs-laden#ladestations-finder)
+      en open de ontwikkelaarstools van je browser (F12) op het tabblad *Netwerk* (*Network*).
+   2. Klik op de kaart een laadpaal aan en zoek het verzoek naar `/emobility-public-api/api/v1/chargestations`.
+   3. Kopieer de waarde van de verzoekheader `Ocp-Apim-Subscription-Key` naar Home Assistant.
+
+   Houd de sleutel voor jezelf en plaats hem niet in issues (de diagnostiek schermt hem af). Wordt de
+   sleutel later geweigerd, dan vraagt Home Assistant vanzelf om opnieuw te verifiëren. Lees eerst de
+   [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens).
 2. **Standaardwaarden** voor nieuwe laadpalen: vernieuwingsfrequentie, zone radius, vernieuwen in
    zone, en de bijbehorende frequentie en maximale duur. Je kunt ze later aanpassen onder
    *Configureren → Instellingen*.
@@ -87,38 +163,23 @@ Het icoon en logo van de integratie zijn zichtbaar vanaf Home Assistant 2026.3; 
 | Laadpalen verwijderen | kan ook via *Apparaat verwijderen* |
 | Instellingen | personen, standaardwaarden, kaartmarker, foutbeveiliging, API-sleutel |
 
-## 6. Laadpalen op de kaart
-
-Elke laadpaal krijgt een sensor met straat en huisnummer als naam, en als status bijvoorbeeld
-`2/10 available`. De sensor heeft `latitude` en `longitude`, en een marker die meeverandert met
-de beschikbaarheid:
-
-| Marker | Betekenis |
-|:---:|---|
-| <img src="../custom_components/enbw_charging_stations/static/station_available_2.png" width="60" alt="Twee vinkjes"> | 2 of meer laadpunten vrij |
-| <img src="../custom_components/enbw_charging_stations/static/station_available.png" width="60" alt="Eén vinkje"> | 1 laadpunt vrij |
-| <img src="../custom_components/enbw_charging_stations/static/station_unavailable.png" width="60" alt="Rood kruis"> | niets vrij of gesloten |
-| <img src="../custom_components/enbw_charging_stations/static/station_unknown.png" width="60" alt="Vraagteken"> | onbekend, geen gegevens of ouder dan 1 dag |
-
-Wil je het gewone icoon, zet de markers dan uit onder *Configureren → Instellingen*.
-
-## 7. Entiteiten per laadpaal
+## 6. Entiteiten per laadpaal
 
 Alle entiteit-id's beginnen met `enbw_chargepoint_<laadpaal>_`, bijvoorbeeld
-`sensor.enbw_chargepoint_voorbeeldlaan_14_location`. De namen volgen de taal van Home Assistant;
+`sensor.enbw_chargepoint_voorbeeldlaan_14_points_available`. De namen volgen de taal van Home Assistant;
 de id's zijn altijd Engels.
 
 | Entiteit (id-suffix) | Inhoud |
 |---|---|
-| **Laadpaal op kaart** (`location`) | straat en huisnummer, status `2/4 available`, kaartmarker; attributen `open`, `opening_hours`, `next_opening`, `next_closing` |
+| **Laadpaal op kaart** (`location`) | straat en huisnummer, status `2/4 available`, de [kaartmarker](#markers-op-de-kaart-zie-in-een-oogopslag-waar-plek-is); attributen `open`, `opening_hours`, `next_opening`, `next_closing` |
 | **Beschikbare laadpunten** (`points_available`) | aantal vrije laadpunten, voor automatiseringen en grafieken |
 | **Beschikbaarheid (visueel)** (`availability_visual`) | één icoon per laadpunt, bijv. `🅿️/⛔`: 🅿️ vrij, ⛔ bezet of gesloten, ⚫ storing, onbekend of verouderd |
 | **Beschikbaar** (`availability`) | aan zodra minstens één laadpunt vrij is |
 | **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend* |
-| **Laadpunt vrijgekomen** (`event`) | gebeurtenis-entiteit, zie stap 10 |
+| **Laadpunt vrijgekomen** (`event`) | gebeurtenis-entiteit, zie stap 9 |
 | **Personen nabij** (`person_nearby`), **Zone radius** (`zone_radius`) | wie er in de zone is, en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |
-| **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 8 |
+| **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 7 |
 | **Alle laadpalen vernieuwen** | één knop voor alle laadpalen tegelijk |
 
 **Diagnose** (verborgen onder *Diagnose* op het apparaat): maximaal vermogen, afstand tot persoon
@@ -130,7 +191,7 @@ bijgewerkt, locatiecode. Standaard uitgeschakeld: connectortypen, opeenvolgende 
 *Elke 30 min (06–09 uur)*, *Elke 30 min (16–19 uur)*, *Elke 15 min*, *Elke 5 min*,
 *Elke 5 min (06–09 en 16–19 uur)*.
 
-## 8. Verversen in de zone
+## 7. Verversen in de zone
 
 Verversen gaat per **bezoek**, zodat de API niet onnodig wordt aangeroepen:
 
@@ -144,7 +205,7 @@ Verversen gaat per **bezoek**, zodat de API niet onnodig wordt aangeroepen:
 *Vernieuwen in zone* is de hoofdschakelaar: uit betekent geen verversing door aanwezigheid.
 Kies de personen die meetellen onder *Configureren → Instellingen*.
 
-## 9. Activiteit van de Companion-app
+## 8. Activiteit van de Companion-app
 
 Heeft de telefoon van een gevolgde persoon in de Companion-app de sensor *Detected activity*
 aan staan, dan gebruikt de integratie die automatisch:
@@ -155,7 +216,7 @@ aan staan, dan gebruikt de integratie die automatisch:
 - Komt een persoon de zone binnen, dan volgt de gebeurtenis `enbw_charging_stations_person_in_zone`
   met `station_id`, `station_name`, `person`, `entity_id`, `activity` en `distance_m`.
 
-## 10. Actie en gebeurtenissen
+## 9. Actie en gebeurtenissen
 
 **Actie** `enbw_charging_stations.refresh` ververst direct. Zonder doel (`data: {}`) alle laadpalen;
 met een doel (apparaten, entiteiten of gebied, te kiezen in de UI) alleen de gekozen laadpalen.
@@ -178,7 +239,7 @@ actions:
       message: "{{ trigger.event.data.charge_point }} is vrij bij {{ trigger.event.data.station_name }}"
 ```
 
-## 11. Foutbeveiliging
+## 10. Foutbeveiliging
 
 - **Per laadpaal:** na een fout wacht de integratie steeds langer (tot 15 min). Na X fouten achter
   elkaar (standaard 5) wordt de laadpaal gepauzeerd, met de melding *Laadpaal gepauzeerd* onder *Reparaties*.
@@ -198,17 +259,21 @@ actions:
   een laadpaal en de API-pauze na fouten (om te controleren of het weer werkt), en hervatten bij succes.
   De spreiding en een begrenzing door EnBW omzeilen ze niet.
 
-Alles is instelbaar onder *Configureren → Instellingen*.
+Alles is instelbaar onder *Configureren → Instellingen*. Houd de spreiding en het schema bescheiden: de API
+is van EnBW (zie de [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens)).
 
-## 12. Problemen oplossen
+## 11. Problemen oplossen
 
 | Probleem | Oplossing |
 |---|---|
-| Opnieuw verifiëren gevraagd | De API-sleutel is verlopen of gewijzigd. Haal de actuele sleutel op uit de EnBW-kaart in je browser. |
+| Opnieuw verifiëren gevraagd | De API-sleutel is verlopen of gewijzigd. Haal de actuele sleutel op uit de laadstationkaart van EnBW in je browser (zie [stap 4](#4-api-sleutel-en-standaardwaarden)). |
 | Er wordt niets ververst | Standaard staat het schema op *Nooit*. Staat *Vernieuwen in zone* aan, is er een persoon gekozen onder *Instellingen*, en heeft die persoon een locatie? |
 | Verversen stopt terwijl je er nog bent | *Vernieuwen in zone stoppen na* is bereikt (standaard 30 min). Kies een langere tijd of *Onbeperkt*. |
+| Een laadpaal of laadpunt is *Onbekend* | EnBW heeft er geen live status van (de exploitant deelt hem misschien niet), of de gegevens zijn ouder dan 1 dag. Druk op *Vernieuwen*. |
 | Status lijkt niet te kloppen | Download de diagnostiek en vergelijk met het ruwe EnBW-antwoord. |
 | ⚫ of grijs vraagteken | De laatste update is ouder dan 1 dag. Druk op *Vernieuwen* of kies een schema. |
+| Geen markers op de kaart | Zet de `…_location`-sensor van de laadpaal op een **Kaart-kaart**, en controleer dat *Gebruik het beschikbaarheidsplaatje op de HA-kaart* aan staat. |
+| Laadpaal gepauzeerd | Zie *Reparaties*. Hij wordt elk uur opnieuw geprobeerd; druk op *Vernieuwen* om nu te proberen. |
 
 **Diagnostiek:** *Apparaten & diensten → EnBW Laadpalen → ⋮ → Diagnostiek downloaden*. Bevat de
 configuratie, de API-gezondheid, de stand van het zonebezoek en het ruwe EnBW-antwoord per laadpaal.
@@ -223,10 +288,69 @@ logger:
     custom_components.enbw_charging_stations: debug
 ```
 
-**Beperkingen:** de EnBW-API is niet officieel gedocumenteerd; velden kunnen veranderen.
-Statussen die op een defect duiden (zoals `OUT_OF_SERVICE`, `INOPERATIVE`, `FAULTED`) tellen als
-*buiten werking*; `UNKNOWN` telt als onbekend. Een status die de integratie helemaal niet kent telt als
-bezet (nooit als vrij), wordt één keer als waarschuwing gelogd en staat onder `unrecognized_statuses` in
-de diagnostiek. Meld zo'n status graag als issue.
+**Onbekende statussen:** statussen die op een defect duiden (zoals `OUT_OF_SERVICE`, `INOPERATIVE`,
+`FAULTED`) tellen als *buiten werking*; `UNKNOWN` telt als onbekend. Een status die de integratie helemaal
+niet kent telt als bezet (nooit als vrij), wordt één keer als waarschuwing gelogd en staat onder
+`unrecognized_statuses` in de diagnostiek. Meld zo'n status graag als issue.
 
-Dit is een onofficiële integratie, niet gelieerd aan EnBW, en wordt geleverd zonder garantie.
+## Veelgestelde vragen
+
+**Is dit de officiële EnBW-integratie?**
+Nee, zie de [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens).
+
+**Toont het alleen laadpalen van EnBW zelf?**
+Nee. Het toont elke laadpaal op de kaart van EnBW, ook die van andere exploitanten. Zie
+[Welke laadpalen werken er?](#welke-laadpalen-werken-er).
+
+**Is de EnBW-API gratis te gebruiken?**
+Je betaalt er niet voor, maar er is geen publieke registratie, documentatie of licentie, dus nergens staat dat
+het mag. Zie het als een gunst die EnBW kan intrekken: gebruik hem alleen voor jezelf en houd de belasting laag.
+Meer in de [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens).
+
+**Waarom staat het standaardschema op "Nooit"?**
+De API is niet gedocumenteerd. Alleen aanroepen als het ertoe doet (knop, aanwezigheid, je eigen automatisering) houdt de belasting laag.
+
+**Werkt het buiten Nederland?**
+Ja, elke laadpaal op de kaart van EnBW kan worden toegevoegd. Het zoeken op adres gebruikt de Nederlandse
+PDOK-dienst, maar *Laadpaal toevoegen via stationsnummer* werkt voor elke laadpaal.
+
+**Blijft een vrij laadpunt vrij?**
+Nee. De status is een momentopname en er wordt niets gereserveerd. Reken er niet op voor iets waar de tijd telt.
+
+## Disclaimer en gebruik van de EnBW-gegevens
+
+**Niet gelieerd.** Dit is een onofficiële integratie van de community. Ze is niet gelieerd aan, goedgekeurd door
+of ondersteund door EnBW of een exploitant wiens laadpalen je ziet. *EnBW* en het logo zijn van hun eigenaren
+en worden hier alleen gebruikt om te zeggen waar de gegevens vandaan komen.
+
+**Waar de gegevens vandaan komen.** De integratie roept de API aan achter de openbare laadstationkaart van EnBW
+(`api.emp.emob-enbw.com`). De auteur levert of verspreidt geen API-sleutel: je gebruikt de sleutel die de
+kaart naar je eigen browser stuurt.
+
+**Geen toestemming gevonden.** Bij controle (december 2026) bood EnBW voor deze API geen openbaar
+ontwikkelaarsportaal, documentatie, registratie, gebruiksvoorwaarden of open licentie. Wat EnBW wél publiceert,
+wijst de andere kant op:
+
+- de gebruiksvoorwaarden van de EnBW-website geven geen garantie voor de juistheid, volledigheid of actualiteit van
+  de informatie, en EnBW mag die zonder bericht wijzigen;
+- de gebruiksvoorwaarden van de EnBW mobility+-app zeggen, voor zover ze te vinden waren, dat de daar getoonde
+  locatiegegevens van laadstations van EnBW zijn en niet commercieel gebruikt mogen worden.
+
+De gegevens zijn dus technisch gratis bereikbaar, maar dat is geen licentie. Wil je gegevens met een duidelijke
+licentie, kijk dan naar officiële open-databronnen; dat kan deze integratie niet bieden.
+
+**Wat dat voor jou betekent**
+
+- Gebruik het alleen **persoonlijk en niet commercieel**. Verkoop, publiceer of verspreid de gegevens niet
+  (bijvoorbeeld op een openbaar scherm of in een product).
+- Jij bent verantwoordelijk voor hoe je het gebruikt en voor de sleutel die je gebruikt. Of EnBW het toestaat, is
+  tussen jou en EnBW. Deel je sleutel niet en plaats hem niet in issues.
+- EnBW kan de API of de sleutel op elk moment wijzigen, blokkeren of intrekken, zonder bericht. De integratie kan
+  dan stoppen met werken en moet misschien worden aangepast of verwijderd.
+- Houd de belasting laag. De standaardwaarden (schema *Nooit*, spreiding, back-off, respect voor HTTP 429) zijn er
+  daarom; zet ze niet lager om agressief te pollen.
+- De gegevens kunnen fout, te laat of onbekend zijn, en een vrij laadpunt is niet voor jou gereserveerd. Reken er
+  niet op voor iets waar de tijd telt.
+- Dit is geen juridisch advies.
+
+De integratie wordt geleverd **zonder enige garantie** en de auteur aanvaardt geen aansprakelijkheid voor het gebruik ervan.

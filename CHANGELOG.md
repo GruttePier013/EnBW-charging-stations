@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+Documentation only; no change in behaviour.
+
+### Changed
+- **README and Dutch guide restructured:** features come first, followed by the map markers with their four
+  pictures and an explanation (including a Map card example), before the table of contents.
+- **Clearer about the data source:** the EnBW API is only the source. Every station on EnBW's charging-station
+  map is supported, whatever the operator; a new section explains this, and that live status depends on the
+  operator and that address search is Dutch.
+- **API key steps:** step-by-step instructions for finding the key in the browser's developer tools.
+- **Troubleshooting and FAQ:** entries for *Unknown* statuses, missing markers, "Is the API free to use?",
+  and "Does a free charge point stay free?".
+
+### Added
+- **Disclaimer on the use of the EnBW data**, in both languages: unofficial and unaffiliated, no public
+  terms or licence found for the API, personal and non-commercial use only, the key and the way you use it
+  are your responsibility, EnBW can change or block the API at any time, keep the load low.
+
 ## 1.1.0
 Calmer and more predictable API traffic, and better diagnosis.
 

@@ -5,8 +5,10 @@
 <h1 align="center">EnBW charging stations for Home Assistant</h1>
 
 <p align="center">
-  See <b>which EnBW charge points are free right now</b>, right in Home Assistant.<br>
-  Find stations on a map, add them as devices, and let them refresh automatically when you get close.
+  See <b>which charge points are free right now</b>, right in Home Assistant: at EnBW's own stations
+  and at every other network on EnBW's charging-station map.<br>
+  Find stations on a map, add them as devices, see them as markers on the HA map, and let them refresh
+  automatically when you get close.
 </p>
 
 <p align="center">
@@ -21,22 +23,78 @@
 </p>
 
 <p align="center">
+  <a href="#step-1-install"><b>Install</b></a> ·
+  <a href="#map-markers-see-at-a-glance-where-there-is-room"><b>Map markers</b></a> ·
+  <a href="#disclaimer-and-use-of-the-enbw-data"><b>Disclaimer</b></a> ·
   🇳🇱 <a href="docs/HANDLEIDING.md"><b>Nederlandstalige handleiding</b></a> ·
   📋 <a href="CHANGELOG.md">Changelog</a>
 </p>
+
+> [!IMPORTANT]
+> **Unofficial integration.** It reads the same API as EnBW's public station finder, with the key your own
+> browser receives from that page. EnBW publishes no developer terms or licence for that API. Use it for
+> personal, non-commercial purposes and at your own risk. Read the
+> [disclaimer](#disclaimer-and-use-of-the-enbw-data) before you install.
+
+---
+
+## Features
+
+- 🔌 **Free charge points per station**, plus the status of every charge point, its power, connectors and
+  the opening hours.
+- 🌍 **Any station on EnBW's map, whatever the operator.** Not only EnBW-branded stations: the map also shows
+  the stations of many other networks (see [Which stations are supported?](#which-stations-are-supported)).
+- 🗺️ **Availability markers on the Home Assistant map:** two ticks, one tick, red cross or question mark,
+  so you see at a glance where there is room (see [Map markers](#map-markers-see-at-a-glance-where-there-is-room)).
+- 🔍 **Search on a map** by place or address (typos in street names are corrected), or add a station by its number.
+- 📍 **Smart refreshing:** only while a tracked person is in the station's zone, optionally only while
+  approaching, per visit with a time limit. The default schedule is *Never*.
+- 🚶 **Companion app aware:** walking, running and cycling don't count as "on the way".
+- 🔔 **Events** when a manual refresh shows that a charge point became free, and when a person enters a zone.
+- 🛡️ **Gentle on the API:** every call is spaced out, with back-off per station, a global pause on repeated
+  errors, and full respect for HTTP 429 rate limits.
+- 🩺 **Repairs and diagnostics:** paused stations and API issues show under *Repairs*; diagnostics include
+  the raw API answer, with the key masked.
+- 🌐 English and Dutch translations.
+
+## Map markers: see at a glance where there is room
+
+Every station gets a map sensor with `latitude` and `longitude`, and a picture that follows the
+availability. Put the sensors on a **Map card** and you see before you leave which stations have room:
+
+| <img src="custom_components/enbw_charging_stations/static/station_available_2.png" width="96" alt="Two ticks"> | <img src="custom_components/enbw_charging_stations/static/station_available.png" width="96" alt="One tick"> | <img src="custom_components/enbw_charging_stations/static/station_unavailable.png" width="96" alt="Red cross"> | <img src="custom_components/enbw_charging_stations/static/station_unknown.png" width="96" alt="Question mark"> |
+|:---:|:---:|:---:|:---:|
+| **2 or more** charge points free | **1** charge point free | **Full** (nothing free) or closed | **Unknown:** no data, or older than 1 day |
+
+- The marker changes with every refresh. When the data is older than 1 day it turns into the grey question
+  mark, so an old "free" never fools you.
+- The pictures are small files that come with the integration and are served by your own Home Assistant:
+  nothing is loaded from the internet.
+- The state of the same sensor is readable text such as `2/10 available`, with attributes (`open`,
+  `opening_hours`, `next_opening`, `next_closing`, …) that you can use in cards and templates.
+- Don't want the pictures? Turn off *Use the availability picture on the HA map* under
+  *Configure → Settings* to get the plain icon.
+
+A Map card with two stations and a person (the entity IDs start with the station name you chose):
+
+```yaml
+type: map
+entities:
+  - entity: sensor.enbw_chargepoint_main_street_14_location
+  - entity: sensor.enbw_chargepoint_station_square_3_location
+  - entity: person.alice
+```
 
 ---
 
 ## Contents
 
-- [Why this integration](#why-this-integration)
-- [Features](#features)
+- [Which stations are supported?](#which-stations-are-supported)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Step 1: Install](#step-1-install)
 - [Step 2: API key and defaults](#step-2-api-key-and-defaults)
 - [Step 3: Add stations](#step-3-add-stations)
-- [Stations on the map](#stations-on-the-map)
 - [Entities](#entities)
 - [Refreshing near the station](#refreshing-near-the-station)
 - [Companion app activity](#companion-app-activity)
@@ -46,34 +104,30 @@
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
 - [Development](#development)
-- [Disclaimer](#disclaimer)
+- [Disclaimer and use of the EnBW data](#disclaimer-and-use-of-the-enbw-data)
 - [License](#license)
 
 ---
 
-## Why this integration
+## Which stations are supported?
 
-You drive to a charging station and it's full. The EnBW app can tell you in advance, but you have to
-open it and look. This integration puts the availability in Home Assistant, where you can:
+**Every station that EnBW's charging-station map shows, whatever the operator.** Besides its own stations,
+EnBW's map includes those of its roaming partners (according to EnBW hundreds of other operators in 17
+European countries). You can add any of them: search by place or address, or enter the station number.
 
-- see free charge points on a dashboard or on the HA map;
-- get a notification when a charge point becomes free;
-- refresh automatically only **when someone is on the way or nearby**, so the API isn't polled for nothing.
-
-## Features
-
-- 🔌 **Free charge points per station**, plus status per charge point, power, connectors and opening hours.
-- 🗺️ **Map markers** that show at a glance whether there is room (two ticks, one tick, red cross, question mark).
-- 🔍 **Search on a map** by place or address (typos in street names are corrected), or add a station by its number.
-- 📍 **Smart refreshing**: only while a tracked person is in the station's zone, optionally only while approaching, per visit with a time limit.
-- 🚶 **Companion app aware**: walking, running and cycling don't count as "on the way".
-- 🔔 **Event** when a manual refresh shows that a charge point became free, and when a person enters the zone.
-- 🛡️ **Error protection**: back-off per station, a global pause on repeated errors or HTTP 429, spread-out API calls.
-- 🩺 **Repairs and diagnostics**: paused stations and API issues show under *Repairs*; diagnostics include the raw API answer (key masked).
-- 🌍 English and Dutch translations.
-- ✅ Test suite (pytest) and ruff.
+- **Live status depends on the operator.** The integration shows what EnBW receives from the operator. A
+  station or charge point without a live status shows as *Unknown*.
+- **Address search is Dutch.** It uses the Dutch PDOK service. For stations elsewhere, use *Enter station
+  number* (the location code).
+- **Terms used:** a *station* is a location (one device in Home Assistant); a *charge point* is a single
+  plug-in point at that station.
 
 ## How it works
+
+You drive to a charging station and it's full. EnBW's app can tell you in advance, but you have to open it
+and look. This integration puts the availability in Home Assistant, where you can show it on a dashboard or
+map, get a notification when a charge point becomes free, and refresh automatically only **when someone is
+on the way or nearby**, so the API isn't polled for nothing.
 
 ```mermaid
 flowchart LR
@@ -103,7 +157,7 @@ the action, a fixed schedule you choose runs, or a tracked person is in the zone
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=GruttePier013&repository=EnBW-charging-stations&category=integration)
 
 1. HACS → ⋮ → **Custom repositories** → add `https://github.com/GruttePier013/EnBW-charging-stations`, category *Integration*.
-2. Search for **EnBW Laadpalen** → *Download*.
+2. Search for **EnBW Laadpalen** (the name of the integration in Home Assistant) → *Download*.
 3. Restart Home Assistant.
 4. **Settings → Devices & services → Add integration → EnBW Laadpalen**.
 
@@ -119,9 +173,16 @@ else works.
 
 ## Step 2: API key and defaults
 
-1. **API key** (once, shared by all stations). EnBW has no public sign-up. Use the key that the EnBW
-   charging-station map sends from your browser (header `Ocp-Apim-Subscription-Key`). If the key is
-   rejected later, Home Assistant asks you to re-authenticate.
+1. **API key** (once, shared by all stations). EnBW has no public sign-up, so you use the key that its own
+   station finder sends from your browser:
+   1. Open the [EnBW station finder](https://www.enbw.com/elektromobilitaet/unterwegs-laden#ladestations-finder)
+      and open your browser's developer tools (F12) on the *Network* tab.
+   2. Click a station on the map and find the request to `/emobility-public-api/api/v1/chargestations`.
+   3. Copy the value of the request header `Ocp-Apim-Subscription-Key` into Home Assistant.
+
+   Keep the key to yourself and don't post it in issues (diagnostics mask it). If EnBW rejects the key
+   later, Home Assistant asks you to re-authenticate. Please read the
+   [disclaimer](#disclaimer-and-use-of-the-enbw-data) first.
 2. **Defaults for new stations:** refresh schedule, zone radius, refresh in zone, and its interval and
    maximum duration. You can change them later under *Configure → Settings*.
 
@@ -143,31 +204,17 @@ Later you manage everything under **Configure**: add, edit or remove stations (a
 device*), choose tracked persons, defaults, error protection and the API key. In *Edit station* you
 can **move the station's pin on the map**; *Restore EnBW position* resets it.
 
-## Stations on the map
-
-Each station gets a sensor named after its street and house number, with a state such as
-`2/10 available`. It has `latitude` and `longitude`, and a marker that follows the availability:
-
-| Marker | Meaning |
-|:---:|---|
-| <img src="custom_components/enbw_charging_stations/static/station_available_2.png" width="72" alt="Two ticks"> | 2 or more charge points free |
-| <img src="custom_components/enbw_charging_stations/static/station_available.png" width="72" alt="One tick"> | 1 charge point free |
-| <img src="custom_components/enbw_charging_stations/static/station_unavailable.png" width="72" alt="Red cross"> | nothing free, or closed |
-| <img src="custom_components/enbw_charging_stations/static/station_unknown.png" width="72" alt="Question mark"> | unknown, no data, or older than 1 day |
-
-Turn the markers off under *Configure → Settings* to get the plain icon.
-
 ## Entities
 
 Entity IDs start with `enbw_chargepoint_<station>_`, for example
-`sensor.enbw_chargepoint_main_street_14_distance`. Names follow the Home Assistant language
+`sensor.enbw_chargepoint_main_street_14_points_available`. Names follow the Home Assistant language
 (English or Dutch); IDs are always English.
 
 ### Per station
 
 | Entity (ID suffix) | Content |
 |---|---|
-| **Station on map** (`location`) | street and house number, state `2/4 available`, map marker; attributes `open`, `opening_hours`, `next_opening`, `next_closing` |
+| **Station on map** (`location`) | street and house number, state `2/4 available`, the [map marker](#map-markers-see-at-a-glance-where-there-is-room); attributes `open`, `opening_hours`, `next_opening`, `next_closing` |
 | **Available charge points** (`points_available`) | number of free charge points (for automations and graphs) |
 | **Availability (visual)** (`availability_visual`) | one icon per charge point, e.g. `🅿️/⛔`: 🅿️ free, ⛔ occupied or closed, ⚫ fault, unknown or stale |
 | **Availability** (`availability`) | binary sensor: at least one charge point free |
@@ -260,7 +307,8 @@ actions:
   back-off, and the API pause after errors (to check whether it works again), and resume on success. They
   do not bypass the spreading or an EnBW rate limit.
 
-Everything is adjustable under *Configure → Settings*.
+Everything is adjustable under *Configure → Settings*. Please keep the spreading and the schedule modest:
+the API belongs to EnBW (see the [disclaimer](#disclaimer-and-use-of-the-enbw-data)).
 
 ## Repairs and diagnostics
 
@@ -290,17 +338,28 @@ logger:
 
 | Symptom | Check |
 |---|---|
-| "Invalid API key" / re-authentication | Get the current key from the EnBW map in your browser (`Ocp-Apim-Subscription-Key`). |
+| "Invalid API key" / re-authentication | Get the current key from the EnBW station finder in your browser (`Ocp-Apim-Subscription-Key`), see [step 2](#step-2-api-key-and-defaults). |
 | Nothing refreshes | The schedule is *Never* by default. Is *Refresh in zone* on, is a person selected under *Configure*, and does the person have a location? |
 | Refreshes stop while still at the station | *Stop zone refresh after* is reached (default 30 min). Choose a longer time or *Unlimited*. |
+| A station or charge point is *Unknown* | EnBW has no live status for it (the operator may not share one), or the data is older than 1 day. Press *Refresh*. |
 | Status seems wrong | Download diagnostics and compare with the raw API answer. |
 | Station paused | See *Repairs*. It is retried every hour; press *Refresh* to try now. |
 | Refresh button does nothing | An EnBW rate limit may be active (see *Repairs*); it ends by itself. |
+| No markers on the map | Add the station's `…_location` sensor to a **Map card**, and check that *Use the availability picture on the HA map* is on. |
 
 ## FAQ
 
 **Is this the official EnBW integration?**
-No, see the [disclaimer](#disclaimer).
+No, see the [disclaimer](#disclaimer-and-use-of-the-enbw-data).
+
+**Does it only show EnBW-branded stations?**
+No. It shows every station on EnBW's map, including those of other operators. See
+[Which stations are supported?](#which-stations-are-supported).
+
+**Is the EnBW API free to use?**
+You don't pay for it, but there is no public sign-up, documentation or licence, so nothing says you may
+use it. Treat it as a favour that EnBW can withdraw, use it only for yourself and keep the load low. Details
+in the [disclaimer](#disclaimer-and-use-of-the-enbw-data).
 
 **Why is the default schedule "Never"?**
 The API is undocumented. Calling it only when it matters (button, presence, your own automation) keeps the load low.
@@ -315,6 +374,9 @@ diagnostics. Please open an issue when you see one.
 Any station on the EnBW map can be added. The address search uses the Dutch PDOK service, but
 *Enter station number* works for any station.
 
+**Does a free charge point stay free?**
+No. The status is a snapshot and nothing is reserved. Don't rely on it for anything time-critical.
+
 ## Development
 
 ```bash
@@ -323,8 +385,8 @@ ruff check . && ruff format --check .
 pytest
 ```
 
-GitHub Actions run on every push and pull request: HACS validation, hassfest, ruff and pytest (against the
-newest Home Assistant and the minimum version from `hacs.json`).
+The tests (pytest) and the linter (ruff) run in GitHub Actions on every push and pull request, together
+with HACS validation and hassfest, against the newest Home Assistant and the minimum version from `hacs.json`.
 
 **Making a release:** raise `version` in `custom_components/enbw_charging_stations/manifest.json`, rename
 `## Unreleased` in `CHANGELOG.md` to that version (`## 1.0.1`, for example), push, then run
@@ -343,12 +405,45 @@ assets/                                     README logo
 docs/HANDLEIDING.md                         Dutch guide
 ```
 
-## Disclaimer
+## Disclaimer and use of the EnBW data
 
-This is an unofficial, community-made integration. It is not affiliated with, endorsed by or supported
-by EnBW. *EnBW* and its logo belong to their owners. The integration uses an undocumented API that
-can change or disappear, and comes without any warranty.
+**Not affiliated.** This is an unofficial, community-made integration. It is not affiliated with, endorsed
+by or supported by EnBW or by any operator whose stations it shows. *EnBW* and its logo belong to their
+owners; they are used here only to say where the data comes from.
+
+**Where the data comes from.** The integration calls the API behind EnBW's public charging-station map
+(`api.emp.emob-enbw.com`). The author does not provide or distribute an API key: you use the key that the
+map sends to your own browser.
+
+**No permission found.** When this was checked (December 2026), EnBW offered no public developer portal,
+documentation, sign-up, terms of use or open licence for this API. What EnBW does publish points the other
+way:
+
+- the terms of use of EnBW's website give no guarantee for the correctness, completeness or timeliness of
+  the information, and EnBW may change it without notice;
+- the terms of use of the EnBW mobility+ app say, as far as they could be found, that the station-location
+  data shown there belongs to EnBW and may not be used for commercial purposes.
+
+So the data is technically reachable without payment, but that is not a licence. If you want data with a
+clear licence, look at official open-data sources instead; this integration cannot offer that.
+
+**What that means for you**
+
+- Use it for **personal, non-commercial purposes** only. Don't resell, publish or redistribute the data
+  (for example on a public display or in a product).
+- You are responsible for the way you use it and for the key you use. Whether EnBW allows it is between you
+  and EnBW. Don't share your key, and don't post it in issues.
+- EnBW can change, block or withdraw the API or the key at any moment, without notice. The integration can
+  then stop working, and may have to be changed or removed.
+- Keep the load low. The defaults (schedule *Never*, spreading, back-off, respect for HTTP 429) are there
+  for that reason; please don't turn them down to poll aggressively.
+- The data can be wrong, late or missing, and a free charge point is not reserved for you. Don't rely on it
+  for anything time-critical.
+- This is not legal advice.
+
+The integration comes **without any warranty** and the author accepts no liability for its use.
 
 ## License
 
-**MIT** (see [LICENSE](LICENSE)).
+**MIT** (see [LICENSE](LICENSE)). The licence covers the code of this integration only, not the EnBW data,
+name or logo.
