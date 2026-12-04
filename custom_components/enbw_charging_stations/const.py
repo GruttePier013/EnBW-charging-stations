@@ -79,6 +79,10 @@ STATION_PROBE_MIN = 60  # minutes between automatic retries of a paused station
 API_BACKOFF_BASE = 60
 API_BACKOFF_MAX = 1800
 RATE_LIMIT_DEFAULT_WAIT = 300  # seconds to wait after HTTP 429 without Retry-After
+ALIVE_CHECK_RADIUS_M = 300  # area searched to tell a vanished station from a moved API
+ALIVE_CHECK_CACHE_S = 300  # a verdict of that check is reused for this long (many stations, one extra call)
+MAX_SPLIT_REQUESTS = 12  # extra area searches to split clusters of stations in a busy area
+MAX_SPLIT_DEPTH = 3
 
 # Approach detection
 APPROACH_MIN_DELTA_M = 25  # distance must shrink by this much to count as approaching

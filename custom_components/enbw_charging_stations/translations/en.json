@@ -494,6 +494,9 @@
       "id": {
         "name": "Location code"
       },
+      "operator": {
+        "name": "Operator"
+      },
       "distance": {
         "name": "Distance"
       },
@@ -594,6 +597,14 @@
     "api_rate_limited": {
       "title": "EnBW rate limit",
       "description": "EnBW limited the number of requests (HTTP 429). For about {seconds} s no requests are made at all, also not by the *Refresh* button or the refresh action; after that refreshing continues by itself."
+    },
+    "station_gone": {
+      "title": "Station no longer known to EnBW",
+      "description": "EnBW answers *not found* (HTTP 404) for **{name}** (location code {station_id}), while the rest of the API works. The station was probably re-registered under a new number or has been removed. Remove it under *Configure* and add it again through the search; this notice disappears when EnBW knows the station again."
+    },
+    "api_moved": {
+      "title": "EnBW API changed or moved",
+      "description": "EnBW answers *not found* (HTTP 404) for the stations and for the area search too, so the API itself has probably moved or changed. Automatic refreshing keeps retrying carefully. Check for a new release of this integration in HACS, or open an issue on GitHub; this notice disappears when the API answers again."
     }
   },
   "services": {

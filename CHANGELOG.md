@@ -1,22 +1,45 @@
 # Changelog
 
-## Unreleased
-Documentation only; no change in behaviour.
+## 1.2.0
+A station that EnBW no longer knows, or a moved API, is now reported clearly; every station shows its
+operator, every charge point shows since when its status holds, and the documentation was rewritten.
+
+### Added
+- **Repair notice and log warning for a vanished station.** When EnBW answers *not found* (HTTP 404) for one
+  station while the rest of the API works, *Repairs* shows **Station no longer known to EnBW** and the log
+  gets one warning. The station was probably re-registered under a new number: remove it and add it again.
+  The notice disappears when EnBW knows the station again.
+- **Repair notice and log warning for a moved or changed API.** When the area search answers *not found* as
+  well, one notice **EnBW API changed or moved** is shown instead of a notice per station. One extra area
+  search tells the two cases apart and is shared by all stations for a few minutes. If that check fails, the
+  problem is handled like any other error. The diagnostics show `gone` per station and `api_moved`.
+- **Operator.** A diagnostic *Operator* sensor and the attributes `operator` and `operator_id` on the map
+  sensor. The name is shown when EnBW sends one; the code (for example `DE*ENB`) comes from the EVSE ids.
+- **`status_changed_at` per charge point:** when a refresh first saw the charge point in its current status.
+  It is empty until a change has been seen, and it is restored after a restart while the status is the same.
+- **Busy areas:** grouped entries in a station search (entries without a station number) are resolved by
+  searching smaller parts of the area, with at most 12 extra requests, instead of being dropped silently.
+- **`SECURITY.md`** and a **Privacy and security** section in both guides: what is sent where (EnBW and the
+  Dutch PDOK address service, no telemetry), what is stored and what the diagnostics mask.
 
 ### Changed
-- **README and Dutch guide restructured:** features come first, followed by the map markers with their four
-  pictures and an explanation (including a Map card example), before the table of contents.
+- A paused station that EnBW does not know, or any station while the API has moved, no longer gets the
+  generic *Station paused* notice next to the clearer one.
+- **README and Dutch guide restructured:** features first, then the map markers with their four pictures and
+  an explanation (including a Map card example), before the table of contents.
 - **Clearer about the data source:** the EnBW API is only the source. Every station on EnBW's charging-station
-  map is supported, whatever the operator; a new section explains this, and that live status depends on the
+  map is supported, whatever the operator; a new section explains this, that live status depends on the
   operator and that address search is Dutch.
 - **API key steps:** step-by-step instructions for finding the key in the browser's developer tools.
 - **Troubleshooting and FAQ:** entries for *Unknown* statuses, missing markers, "Is the API free to use?",
-  and "Does a free charge point stay free?".
-
-### Added
+  "Does a free charge point stay free?" and "Where does my data go?".
 - **Disclaimer on the use of the EnBW data**, in both languages: unofficial and unaffiliated, no public
   terms or licence found for the API, personal and non-commercial use only, the key and the way you use it
   are your responsibility, EnBW can change or block the API at any time, keep the load low.
+
+### Upgrading
+Update via HACS and restart Home Assistant. Settings and entities stay; a new diagnostic *Operator* sensor
+appears per station.
 
 ## 1.1.0
 Calmer and more predictable API traffic, and better diagnosis.

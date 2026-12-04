@@ -494,6 +494,9 @@
       "id": {
         "name": "Locatiecode"
       },
+      "operator": {
+        "name": "Exploitant"
+      },
       "distance": {
         "name": "Afstand"
       },
@@ -594,6 +597,14 @@
     "api_rate_limited": {
       "title": "Begrenzing door EnBW",
       "description": "EnBW heeft het aantal aanvragen begrensd (HTTP 429). Ongeveer {seconds} s worden er helemaal geen aanvragen gedaan, ook niet via de knop *Vernieuwen* of de vernieuw-actie; daarna gaat het vernieuwen vanzelf verder."
+    },
+    "station_gone": {
+      "title": "Laadpaal niet meer bekend bij EnBW",
+      "description": "EnBW antwoordt *niet gevonden* (HTTP 404) voor **{name}** (locatiecode {station_id}), terwijl de rest van de API werkt. De laadpaal is waarschijnlijk onder een nieuw nummer opnieuw geregistreerd of verwijderd. Verwijder hem onder *Configureren* en voeg hem opnieuw toe via zoeken; deze melding verdwijnt zodra EnBW de laadpaal weer kent."
+    },
+    "api_moved": {
+      "title": "EnBW-API gewijzigd of verhuisd",
+      "description": "EnBW antwoordt *niet gevonden* (HTTP 404) voor de laadpalen én voor het zoeken in een gebied, dus de API is waarschijnlijk verhuisd of gewijzigd. Het automatisch verversen blijft voorzichtig opnieuw proberen. Kijk in HACS of er een nieuwe versie van deze integratie is, of open een issue op GitHub; deze melding verdwijnt zodra de API weer antwoordt."
     }
   },
   "services": {
