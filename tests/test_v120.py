@@ -273,3 +273,22 @@ async def test_status_changed_at_is_restored_while_the_status_is_the_same(hass: 
     assert hass.states.get(ent_id).attributes["status_changed_at"] == "2026-12-04T10:00:00+00:00"
     point_1 = hass.states.get("binary_sensor.enbw_chargepoint_proefstraat_point_1")
     assert point_1.attributes["status_changed_at"] is None  # status differs from before the restart: unknown
+
+
+def test_status_since_comes_from_the_api_timestamp():
+    detail = {**DETAIL, "chargePoints": [{**p} for p in DETAIL["chargePoints"]]}
+    detail["chargePoints"][0]["state"] = {"updatedAt": 1796384312123, "value": "OCCUPIED"}
+    detail["chargePoints"][1]["state"] = {"updatedAt": "garbage"}
+    points = build_view(detail)["all_points"]
+    assert points[0]["status_since"] == datetime.fromtimestamp(1796384312, UTC).isoformat()
+    assert points[1]["status_since"] is None
+
+
+async def test_status_changed_at_prefers_the_api_timestamp(hass: HomeAssistant, aioclient_mock):
+    detail = {**DETAIL, "chargePoints": [{**p} for p in DETAIL["chargePoints"]]}
+    detail["chargePoints"][0]["state"] = {"updatedAt": 1796384312123, "value": "OCCUPIED"}
+    aioclient_mock.get(DETAIL_URL, json=detail)
+    await setup(hass, entry())
+    expected = datetime.fromtimestamp(1796384312, UTC).isoformat()
+    assert _point_state(hass, "A").attributes["status_changed_at"] == expected
+    assert _point_state(hass, "B").attributes["status_changed_at"] is None  # no timestamp: observed fallback
