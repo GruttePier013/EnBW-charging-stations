@@ -206,6 +206,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnbwConfigEntry) -> bool
         if old := ent_reg.async_get_entity_id("binary_sensor", DOMAIN, f"{key}_nearby"):
             ent_reg.async_remove(old)
 
+    # Without selected persons there is no zone entity (it would stay empty): remove a leftover one
+    if not entry.options.get(CONF_PERSONS):
+        for key in coordinators:
+            if old := ent_reg.async_get_entity_id("event", DOMAIN, f"{key}_zone"):
+                ent_reg.async_remove(old)
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     # First refresh of every station. All requests go through the client's pacing queue, so with many

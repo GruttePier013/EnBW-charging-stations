@@ -227,7 +227,7 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 | **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown*; attribute `status_changed_at` is the time EnBW reports for the current status (if EnBW sends none, the moment a refresh first saw it change; empty until then) |
 | **Charge point changed** (`event`) | event entity (types *available* and *occupied*), see [Action and events](#action-and-events); unavailable while nobody is in the zone, unless a refresh schedule is set |
 | **Last status change** (`last_status_change`) | timestamp of the newest status change of any charge point at the station (EnBW's time) |
-| **Zone activity** (`zone`), **Zone radius** (`zone_radius`) | event entity: someone enters or leaves the zone, a refresh visit starts or ends (see [Zone events](#zone-events)); and how large the zone is |
+| **Zone activity** (`zone`), **Zone radius** (`zone_radius`) | event entity (only with tracked persons selected): someone enters or leaves the zone, a refresh visit starts or ends (see [Zone events](#zone-events)); and how large the zone is |
 | **Refresh** (`refresh`), **Refresh schedule** (`refresh_schedule`) | manual refresh, and a fixed schedule (default *Never*) |
 | **Refresh in zone** (`zone_refresh`), **Refresh when approaching** (`zone_refresh_approach`), **Zone refresh interval** (`zone_refresh_interval`), **Stop zone refresh after** (`zone_refresh_stop`) | see [Refreshing near the station](#refreshing-near-the-station) |
 
@@ -280,6 +280,9 @@ Refreshing works per **visit**, so the API is not called for nothing:
    Several persons share one visit.
 
 *Refresh in zone* is the master switch: off means no refreshing by presence.
+
+**Persons are opt-in.** Only the persons you select under *Configure → Settings* (*Tracked persons*) are
+followed. With nobody selected there is no zone refreshing and no *Zone activity* entity.
 
 ## Companion app activity
 
@@ -489,8 +492,10 @@ SECURITY.md                                 how to report a security problem
 - **What PDOK receives:** the text you type in the address search, only while you search.
 - **The API key** is stored in the integration's configuration (so it can be in Home Assistant backups) and
   is sent to EnBW only. The integration does not write it to the log, and the diagnostics mask it.
-- **Persons and coordinates** stay inside Home Assistant. The diagnostics mask all coordinates and show
-  persons as `person_1`, `person_2`, …
+- **Persons are opt-in:** only the persons you select are followed; nobody selected = nobody followed.
+- **Persons and coordinates** stay inside Home Assistant. The diagnostics mask all coordinates, show
+  persons as `person_1`, `person_2`, … and stations as `station_1`, `station_2`, …, and hide what pins down
+  a station: name, address, station and EVSE ids, and the distance from home. The debug log names no persons.
 - **No location history in the database.** Who is near a station is only in the attributes of the
   [zone event](#zone-events), which the recorder doesn't store, and in no bus event.
 - **Sharing logs or diagnostics?** Check them first, and never post your key.

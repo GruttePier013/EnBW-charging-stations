@@ -31,7 +31,11 @@ LIST_RE = re.compile(rf"^{re.escape(API_BASE)}/chargestations\?")
 STATION = {"id": "123", "name": "Proefstraat", "lat": 52.37, "lon": 4.90, "distance_m": 120}
 
 
+TEST_PERSONS = ["person.alice", "person.bob"]
+
+
 def entry(**options):
+    options.setdefault("persons", TEST_PERSONS)  # persons are opt-in
     return MockConfigEntry(
         domain=DOMAIN, data={"api_key": "k", "stations": [STATION]}, options=options, unique_id=DOMAIN
     )
@@ -1166,7 +1170,7 @@ async def test_nearest_person_distance_is_no_entity_but_stays_in_the_diagnostics
     assert eid(hass, "sensor", "person_distance") is None
     hass.states.async_set("person.alice", "not_home", {"latitude": 53.0, "longitude": 6.0, "friendly_name": "Alice"})
     await hass.async_block_till_done(wait_background_tasks=True)
-    proximity = (await async_get_config_entry_diagnostics(hass, e))["stations"]["123"]["proximity"]
+    proximity = (await async_get_config_entry_diagnostics(hass, e))["stations"]["station_1"]["proximity"]
     assert proximity["nearest_m"] > 50000 and proximity["nearest_entity"] == "person_1"  # anonymised
 
 
@@ -1207,12 +1211,12 @@ async def test_diagnostics_redacts_key_and_includes_raw_response(hass: HomeAssis
     await setup(hass, e)
     diag = await async_get_config_entry_diagnostics(hass, e)
     assert diag["entry"]["data"]["api_key"] == "**REDACTED**"
-    station = diag["stations"]["123"]
-    assert station["raw_response"]["stationId"] == 123 and station["health"]["paused"] is False
+    station = diag["stations"]["station_1"]
+    assert station["raw_response"]["stationId"] == "**REDACTED**" and station["health"]["paused"] is False
     assert station["settings"]["zone_interval_min"] == 5 and "api" in diag
     assert diag["api"]["rate_limited"] is False and isinstance(diag["unrecognized_statuses"], list)
     device = station_device(hass, e)
-    assert (await async_get_device_diagnostics(hass, e, device))["raw_response"]["stationId"] == 123
+    assert (await async_get_device_diagnostics(hass, e, device))["raw_response"]["stationId"] == "**REDACTED**"
 
 
 async def test_diagnostics_hide_persons_and_coordinates(hass: HomeAssistant, aioclient_mock):
@@ -1231,9 +1235,13 @@ async def test_diagnostics_hide_persons_and_coordinates(hass: HomeAssistant, aio
     assert "alice" not in text
     assert "52.37" not in text and "4.9" not in text
     assert diag["entry"]["options"]["persons"] == "**REDACTED**"
-    proximity = diag["stations"]["123"]["proximity"]
+    proximity = diag["stations"]["station_1"]["proximity"]
     assert proximity["nearby"] == {"person_1": 80} and proximity["nearest_entity"] == "person_1"
-    assert diag["stations"]["123"]["raw_response"]["stationId"] == 123
+    assert diag["stations"]["station_1"]["raw_response"]["stationId"] == "**REDACTED**"
+    # nothing that pins down the station (and so where the user lives)
+    for leak in ("Proefstraat", "Voorbeeldstad", '"123"', ": 123", "distance_m"):
+        assert leak not in text.replace('"distance_m": "**REDACTED**"', ""), leak
+    assert diag["stations"]["station_1"]["view"]["points"][0]["name"].startswith("Charge point")
 
 
 async def test_map_marker_state_shows_availability(hass: HomeAssistant, aioclient_mock):
@@ -1526,7 +1534,12 @@ async def test_proximity_builds_one_snapshot_per_state_change(hass: HomeAssistan
     for sid in (1, 2, 3):
         aioclient_mock.get(f"{API_BASE}/chargestations/{sid}", json=DETAIL)
     stations = [{**STATION, "id": str(i), "name": f"Paal {i}"} for i in (1, 2, 3)]
-    e = MockConfigEntry(domain=DOMAIN, data={"api_key": "k", "stations": stations}, unique_id=DOMAIN)
+    e = MockConfigEntry(
+        domain=DOMAIN,
+        data={"api_key": "k", "stations": stations},
+        options={"persons": ["person.alice"]},
+        unique_id=DOMAIN,
+    )
     await setup(hass, e)
     counts = {"positions": 0, "activity": 0}
     positions, activity = ProximityTracker._positions, ProximityTracker.activity
@@ -1574,3 +1587,41 @@ async def test_activity_sensor_added_later_is_found(hass: HomeAssistant, aioclie
     hass.states.async_set("sensor.phone_activity", "walking")
     await hass.async_block_till_done()
     assert coordinator.nearby == {}  # the new sensor is used right away
+
+
+# ---------------------------------------------------------------- privacy: persons are opt-in
+async def test_no_persons_selected_means_no_zone(hass: HomeAssistant, aioclient_mock):
+    """Nobody selected: nobody is followed, and there is no zone event entity (a leftover one is removed)."""
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    reg = er.async_get(hass)
+    e = entry(persons=[])
+    e.add_to_hass(hass)
+    reg.async_get_or_create("event", DOMAIN, "123_zone", config_entry=e)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert reg.async_get_entity_id("event", DOMAIN, "123_zone") is None
+    hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _coord(hass).nearby == {}
+
+
+async def test_only_selected_persons_count(hass: HomeAssistant, aioclient_mock):
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await setup(hass, entry(persons=["person.alice"]))
+    near = {"latitude": 52.3701, "longitude": 4.9001}
+    hass.states.async_set("person.alice", "home", near)
+    hass.states.async_set("person.bob", "home", near)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert list(_coord(hass).nearby) == ["person.alice"]
+
+
+async def test_debug_log_names_no_persons(hass: HomeAssistant, aioclient_mock, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG, logger="custom_components.enbw_charging_stations")
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await setup(hass, entry())
+    hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "Visit at 123 starts (in zone=1" in caplog.text
+    assert "person.alice" not in caplog.text

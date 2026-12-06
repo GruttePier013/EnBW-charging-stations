@@ -312,7 +312,7 @@
       },
       "settings": {
         "title": "Settings",
-        "description": "Choose which persons count for proximity (empty = all persons). After leaving the zone a new refresh visit only starts once the zone was empty this long, so GPS jitter at the edge causes no extra refreshes.",
+        "description": "Choose which persons count for proximity. Only the persons you select are followed; nobody selected = no zone refreshing and no zone events. After leaving the zone a new refresh visit only starts once the zone was empty this long, so GPS jitter at the edge causes no extra refreshes.",
         "data": {
           "persons": "Tracked persons",
           "zone_cooldown": "Re-activate after leaving (min)",

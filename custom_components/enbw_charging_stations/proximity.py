@@ -36,7 +36,7 @@ class ProximityTracker:
     ) -> None:
         self.hass = hass
         self.coordinators = coordinators
-        self.persons = set(persons)  # empty = all persons
+        self.persons = set(persons)  # opt-in: only these persons count; empty = nobody (no zone at all)
         # reference distance per (station, person) used to detect approaching
         self._reference: dict[tuple[str, str], int] = {}
         # device trackers of a person -> their Companion app activity sensors (registry data, not states)
@@ -46,6 +46,13 @@ class ProximityTracker:
     @callback
     def async_start(self) -> CALLBACK_TYPE:
         self.evaluate_all(trigger=False)
+        if not self.persons:  # nobody selected: don't even watch person states
+
+            @callback
+            def _noop() -> None:
+                return
+
+            return _noop
         unsubs = [
             self.hass.bus.async_listen(
                 EVENT_STATE_CHANGED,
@@ -71,7 +78,7 @@ class ProximityTracker:
         """Person changes, and changes of a phone's activity sensor (for example to in_vehicle)."""
         entity_id = str(data["entity_id"])
         if entity_id.startswith("person."):
-            return True
+            return entity_id in self.persons
         if not entity_id.startswith("sensor."):
             return False
         entry = er.async_get(self.hass).async_get(entity_id)
@@ -148,7 +155,7 @@ class ProximityTracker:
     def _positions(self) -> dict[str, tuple[float, float]]:
         out: dict[str, tuple[float, float]] = {}
         for st in self.hass.states.async_all("person"):
-            if self.persons and st.entity_id not in self.persons:
+            if st.entity_id not in self.persons:
                 continue
             lat, lon = st.attributes.get("latitude"), st.attributes.get("longitude")
             if lat is None or lon is None:

@@ -264,7 +264,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_zone_tick(self, _now: datetime) -> None:
         if not (self.refresh_on_approach and self.nearby and not self._window_expired):
             _LOGGER.debug(
-                "Zone tick %s: nothing to do (nearby=%s, expired=%s)", self.key, self.nearby, self._window_expired
+                "Zone tick %s: nothing to do (in zone=%d, expired=%s)", self.key, len(self.nearby), self._window_expired
             )
             return
         if self.approach_only:
@@ -286,7 +286,9 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._fire_zone_event("visit_started")
         self.approach_pending = False  # the entry refresh covers the approach so far
         recent = time.monotonic() - self.last_fetch_monotonic < MIN_APPROACH_REFRESH_GAP
-        _LOGGER.debug("Visit at %s starts (nearby=%s, entry refresh=%s)", self.key, self.nearby, trigger and not recent)
+        _LOGGER.debug(
+            "Visit at %s starts (in zone=%d, entry refresh=%s)", self.key, len(self.nearby), trigger and not recent
+        )
         if trigger and not recent:
             self.hass.async_create_task(self.async_auto_refresh())
         self._start_window()

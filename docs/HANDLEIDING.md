@@ -186,7 +186,7 @@ de id's zijn altijd Engels.
 | **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is het tijdstip dat EnBW opgeeft voor de huidige status (stuurt EnBW dat niet mee, dan het moment dat een verversing de verandering zag; tot dan leeg) |
 | **Laadpunt gewijzigd** (`event`) | gebeurtenis-entiteit (typen *vrijgekomen* en *bezet*), zie stap 9; niet beschikbaar zolang niemand in de zone is, tenzij een vernieuwingsfrequentie is ingesteld |
 | **Laatste statuswijziging** (`last_status_change`) | tijdstempel van de nieuwste statuswijziging van een laadpunt bij deze laadpaal (tijd van EnBW) |
-| **Zone-activiteit** (`zone`), **Zone radius** (`zone_radius`) | gebeurtenis-entiteit: iemand komt de zone in of gaat eruit, een verversbezoek begint of eindigt (zie stap 9); en hoe groot de zone is |
+| **Zone-activiteit** (`zone`), **Zone radius** (`zone_radius`) | gebeurtenis-entiteit (alleen met gekozen personen): iemand komt de zone in of gaat eruit, een verversbezoek begint of eindigt (zie stap 9); en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |
 | **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 7 |
 | **Alle laadpalen vernieuwen** | één knop voor alle laadpalen tegelijk |
@@ -218,7 +218,9 @@ Verversen gaat per **bezoek**, zodat de API niet onnodig wordt aangeroepen:
    Meerdere personen delen één bezoek.
 
 *Vernieuwen in zone* is de hoofdschakelaar: uit betekent geen verversing door aanwezigheid.
-Kies de personen die meetellen onder *Configureren → Instellingen*.
+
+**Personen zijn opt-in.** Alleen de personen die je kiest onder *Configureren → Instellingen* (*Gevolgde
+personen*) worden gevolgd. Kies je niemand, dan is er geen verversen in de zone en geen entiteit *Zone-activiteit*.
 
 ## 8. Activiteit van de Companion-app
 
@@ -395,8 +397,10 @@ Nee. De status is een momentopname en er wordt niets gereserveerd. Reken er niet
 - **Wat PDOK ontvangt:** de tekst die je in het adres zoeken typt, alleen terwijl je zoekt.
 - **De API-sleutel** staat in de configuratie van de integratie (en kan dus in back-ups van Home Assistant staan) en gaat
   alleen naar EnBW. De integratie schrijft hem niet naar het log en de diagnostiek schermt hem af.
-- **Personen en coördinaten** blijven binnen Home Assistant. De diagnostiek schermt alle coördinaten af en toont personen
-  als `person_1`, `person_2`, …
+- **Personen zijn opt-in:** alleen de personen die je kiest worden gevolgd; niemand gekozen = niemand gevolgd.
+- **Personen en coördinaten** blijven binnen Home Assistant. De diagnostiek schermt alle coördinaten af, toont personen
+  als `person_1`, `person_2`, … en laadpalen als `station_1`, `station_2`, …, en verbergt wat een laadpaal aanwijst:
+  naam, adres, station- en EVSE-id's en de afstand tot thuis. Het debug-log noemt geen personen.
 - **Geen locatiegeschiedenis in de database.** Wie er bij een laadpaal is, staat alleen in de attributen van de
   zonegebeurtenis, die de recorder niet opslaat, en in geen enkele bus-gebeurtenis.
 - **Logs of diagnostiek delen?** Controleer ze eerst en plaats nooit je sleutel.

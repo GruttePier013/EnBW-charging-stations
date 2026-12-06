@@ -8,7 +8,7 @@ from homeassistant.components.event import EventEntity
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import EVENT_CHARGE_POINT_AVAILABLE, EVENT_CHARGE_POINT_OCCUPIED
+from .const import CONF_PERSONS, EVENT_CHARGE_POINT_AVAILABLE, EVENT_CHARGE_POINT_OCCUPIED
 from .coordinator import EnbwConfigEntry
 from .sensor import EnbwEntity
 
@@ -23,9 +23,13 @@ ZONE_EVENT_TYPES = ["person_entered", "person_left", "visit_started", "visit_end
 async def async_setup_entry(
     hass: HomeAssistant, entry: EnbwConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
+    # The zone entity only exists when persons are selected (opt-in); otherwise there is nothing to report
+    with_zone = bool(entry.options.get(CONF_PERSONS))
     entities: list[EventEntity] = []
     for c in entry.runtime_data.coordinators.values():
-        entities += [ChargePointEvent(c), ZoneEvent(c)]
+        entities.append(ChargePointEvent(c))
+        if with_zone:
+            entities.append(ZoneEvent(c))
     async_add_entities(entities)
 
 
