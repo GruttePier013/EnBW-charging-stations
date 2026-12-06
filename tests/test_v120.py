@@ -394,7 +394,7 @@ async def test_duplicate_entities_are_disabled_by_default(hass: HomeAssistant, a
         ("sensor", "location"),
         ("sensor", "operator"),
         ("sensor", "last_status_change"),
-        ("sensor", "person_nearby"),
+        ("event", "zone"),
         ("binary_sensor", "point_A"),
         ("event", "event"),
     ]:

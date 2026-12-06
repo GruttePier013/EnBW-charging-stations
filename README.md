@@ -227,7 +227,7 @@ Entity IDs start with `enbw_chargepoint_<station>_`, for example
 | **Charge point 1 - 17kW**, … (`point_1`, …) | binary sensor per charge point: *Occupied*, *Free* or *Unknown*; attribute `status_changed_at` is the time EnBW reports for the current status (if EnBW sends none, the moment a refresh first saw it change; empty until then) |
 | **Charge point changed** (`event`) | event entity (types *available* and *occupied*), see [Action and events](#action-and-events); unavailable while nobody is in the zone, unless a refresh schedule is set |
 | **Last status change** (`last_status_change`) | timestamp of the newest status change of any charge point at the station (EnBW's time) |
-| **Persons nearby** (`person_nearby`), **Zone radius** (`zone_radius`) | who is in the zone, and how large the zone is |
+| **Zone activity** (`zone`), **Zone radius** (`zone_radius`) | event entity: someone enters or leaves the zone, a refresh visit starts or ends (see [Zone events](#zone-events)); and how large the zone is |
 | **Refresh** (`refresh`), **Refresh schedule** (`refresh_schedule`) | manual refresh, and a fixed schedule (default *Never*) |
 | **Refresh in zone** (`zone_refresh`), **Refresh when approaching** (`zone_refresh_approach`), **Zone refresh interval** (`zone_refresh_interval`), **Stop zone refresh after** (`zone_refresh_stop`) | see [Refreshing near the station](#refreshing-near-the-station) |
 
@@ -288,8 +288,8 @@ If a tracked person's phone has the Companion app's *Detected activity* sensor e
 - **Walking** (`walking`), **running** (`running`) and **cycling** (`on_bicycle`) don't count for the zone.
   Everything else counts, including `still`: a car that just parked often reports `still`.
   Without the sensor (or when it is `unavailable`) the zone works on location only.
-- When a person enters the zone, the event `enbw_charging_stations_person_in_zone` fires with
-  `station_id`, `station_name`, `person`, `entity_id`, `activity` and `distance_m`.
+- The activity at the moment someone enters the zone is in the `activity` attribute of the
+  [zone event](#zone-events).
 
 ## Action and events
 
@@ -302,7 +302,7 @@ occupied since the previous one. The first refresh after loading never fires. A 
 the status, or by EnBW's own change time when the status looks the same (it changed and changed back
 in between). Moves to or from *unknown* and *out of service* fire only *available*. Data: `station_id`,
 `station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`, `available`, `total`,
-`changed_at` (EnBW's time of the change, if sent), `previous_status`, `persons`.
+`changed_at` (EnBW's time of the change, if sent), `previous_status`.
 
 The event entity (*Charge point changed*) mirrors both events. It is **unavailable** while nobody is in
 the zone, because data is then only fetched at a manual refresh; with a refresh schedule it stays
@@ -316,6 +316,38 @@ actions:
   - action: notify.mobile_app_phone
     data:
       message: "{{ trigger.event.data.charge_point }} is free at {{ trigger.event.data.station_name }}"
+```
+
+### Zone events
+
+Who is near a station is not a sensor state (that would build a location history in the database), but
+the event entity **Zone activity** (`event.enbw_chargepoint_<station>_zone`). Event types:
+
+| Type | When |
+|---|---|
+| `person_entered` | a tracked person comes inside the radius (on foot or by bike doesn't count, see above) |
+| `person_left` | a tracked person leaves the radius |
+| `visit_started` | a refresh visit starts (only with *Refresh in zone* on) |
+| `visit_ended` | the visit ends: the zone stayed empty for the cooldown, or *Refresh in zone* was turned off |
+
+Attributes: `person` (name), `entity_id`, `distance_m` (rounded), `activity` and `in_zone` (how many
+persons are in the zone now). The recorder only keeps the time and the type; the attributes are never
+stored, so use them from the trigger:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.enbw_chargepoint_main_street_14_zone
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.event_type == 'person_entered' }}"
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      message: >
+        {{ trigger.to_state.attributes.person }} is near the charging station
+        ({{ trigger.to_state.attributes.distance_m }} m)
 ```
 
 ## Error protection
@@ -459,6 +491,8 @@ SECURITY.md                                 how to report a security problem
   is sent to EnBW only. The integration does not write it to the log, and the diagnostics mask it.
 - **Persons and coordinates** stay inside Home Assistant. The diagnostics mask all coordinates and show
   persons as `person_1`, `person_2`, …
+- **No location history in the database.** Who is near a station is only in the attributes of the
+  [zone event](#zone-events), which the recorder doesn't store, and in no bus event.
 - **Sharing logs or diagnostics?** Check them first, and never post your key.
 - **Security problems:** please report them privately, see [SECURITY.md](SECURITY.md).
 

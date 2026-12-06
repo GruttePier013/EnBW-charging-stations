@@ -186,7 +186,7 @@ de id's zijn altijd Engels.
 | **Laadpunt 1 - 17kW**, … (`point_1`, …) | per laadpunt: *Bezet*, *Vrij* of *Onbekend*; attribuut `status_changed_at` is het tijdstip dat EnBW opgeeft voor de huidige status (stuurt EnBW dat niet mee, dan het moment dat een verversing de verandering zag; tot dan leeg) |
 | **Laadpunt gewijzigd** (`event`) | gebeurtenis-entiteit (typen *vrijgekomen* en *bezet*), zie stap 9; niet beschikbaar zolang niemand in de zone is, tenzij een vernieuwingsfrequentie is ingesteld |
 | **Laatste statuswijziging** (`last_status_change`) | tijdstempel van de nieuwste statuswijziging van een laadpunt bij deze laadpaal (tijd van EnBW) |
-| **Personen nabij** (`person_nearby`), **Zone radius** (`zone_radius`) | wie er in de zone is, en hoe groot de zone is |
+| **Zone-activiteit** (`zone`), **Zone radius** (`zone_radius`) | gebeurtenis-entiteit: iemand komt de zone in of gaat eruit, een verversbezoek begint of eindigt (zie stap 9); en hoe groot de zone is |
 | **Vernieuwen** (`refresh`), **Vernieuwingsfrequentie** (`refresh_schedule`) | handmatig verversen, en een vast schema |
 | **Vernieuwen in zone**, **Vernieuwen bij naderen**, **Vernieuwingsfrequentie in zone**, **Vernieuwen in zone stoppen na** | zie stap 7 |
 | **Alle laadpalen vernieuwen** | één knop voor alle laadpalen tegelijk |
@@ -228,8 +228,8 @@ aan staan, dan gebruikt de integratie die automatisch:
 - **Lopen** (`walking`), **hardlopen** (`running`) en **fietsen** (`on_bicycle`) tellen niet mee voor
   de zone. Alle andere activiteiten tellen wel, ook `still`: een net geparkeerde auto meldt vaak
   `still`. Zonder die sensor (of als hij `unavailable` is) werkt de zone alleen op locatie.
-- Komt een persoon de zone binnen, dan volgt de gebeurtenis `enbw_charging_stations_person_in_zone`
-  met `station_id`, `station_name`, `person`, `entity_id`, `activity` en `distance_m`.
+- De activiteit op het moment dat iemand de zone in komt, staat in het attribuut `activity` van de
+  zonegebeurtenis (stap 9).
 
 ## 9. Actie en gebeurtenissen
 
@@ -243,7 +243,7 @@ verversing na het laden geeft niets. Een wijziging wordt herkend aan de status, 
 wijzigingstijdstip van EnBW als de status gelijk lijkt (hij is tussendoor veranderd en teruggegaan).
 Van of naar *onbekend* en *buiten werking* komt alleen *vrijgekomen*. Gegevens: `station_id`,
 `station_name`, `charge_point`, `number`, `evse`, `power_kw`, `connectors`, `available`, `total`,
-`changed_at` (tijd van de wijziging volgens EnBW, indien meegestuurd), `previous_status`, `persons`.
+`changed_at` (tijd van de wijziging volgens EnBW, indien meegestuurd), `previous_status`.
 
 De evententiteit (*Laadpunt gewijzigd*) toont beide gebeurtenissen. Hij is **niet beschikbaar** zolang
 niemand in de zone is, want dan worden alleen bij een handmatige verversing gegevens opgehaald; met een
@@ -260,6 +260,39 @@ actions:
   - action: notify.mobile_app_telefoon
     data:
       message: "{{ trigger.event.data.charge_point }} is vrij bij {{ trigger.event.data.station_name }}"
+```
+
+### Zonegebeurtenissen
+
+Wie er bij een laadpaal is, staat niet in de status van een sensor (dan bouw je een locatiegeschiedenis op
+in de database), maar in de gebeurtenis-entiteit **Zone-activiteit** (`event.enbw_chargepoint_<laadpaal>_zone`).
+Typen:
+
+| Type | Wanneer |
+|---|---|
+| `person_entered` | een gevolgde persoon komt binnen de straal (lopend of fietsend telt niet, zie stap 8) |
+| `person_left` | een gevolgde persoon gaat buiten de straal |
+| `visit_started` | een verversbezoek begint (alleen met *Vernieuwen in zone* aan) |
+| `visit_ended` | het bezoek eindigt: de zone bleef leeg gedurende de afkoeltijd, of *Vernieuwen in zone* ging uit |
+
+Attributen: `person` (naam), `entity_id`, `distance_m` (afgerond), `activity` en `in_zone` (hoeveel
+personen er nu in de zone zijn). De recorder bewaart alleen het tijdstip en het type; de attributen worden
+nooit opgeslagen. Gebruik ze dus vanuit de trigger:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.enbw_chargepoint_voorbeeldlaan_14_zone
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.event_type == 'person_entered' }}"
+actions:
+  - action: notify.mobile_app_telefoon
+    data:
+      message: >
+        {{ trigger.to_state.attributes.person }} is bij de laadpaal
+        ({{ trigger.to_state.attributes.distance_m }} m)
 ```
 
 ## 10. Foutbeveiliging
@@ -364,6 +397,8 @@ Nee. De status is een momentopname en er wordt niets gereserveerd. Reken er niet
   alleen naar EnBW. De integratie schrijft hem niet naar het log en de diagnostiek schermt hem af.
 - **Personen en coördinaten** blijven binnen Home Assistant. De diagnostiek schermt alle coördinaten af en toont personen
   als `person_1`, `person_2`, …
+- **Geen locatiegeschiedenis in de database.** Wie er bij een laadpaal is, staat alleen in de attributen van de
+  zonegebeurtenis, die de recorder niet opslaat, en in geen enkele bus-gebeurtenis.
 - **Logs of diagnostiek delen?** Controleer ze eerst en plaats nooit je sleutel.
 - **Beveiligingsproblemen:** meld ze liever privé, zie [SECURITY.md](../SECURITY.md).
 

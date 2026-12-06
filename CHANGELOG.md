@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.0
+Privacy: who is near a station no longer ends up in the database.
+
+### Added
+- **Event entity *Zone activity*** per station, with the types `person_entered`, `person_left`,
+  `visit_started` and `visit_ended`. Attributes `person`, `entity_id`, `distance_m` (rounded), `activity`
+  and `in_zone` are kept out of the recorder; use them from the trigger. See *Zone events* in the README.
+
+### Removed
+- **The *Persons nearby* sensor.** Its state history was a location history. The old entity is removed
+  from the entity registry.
+- **The `enbw_charging_stations_person_in_zone` bus event,** replaced by the zone event entity (the recorder
+  stores bus events including their data).
+- **`persons` in the `charge_point_available` / `charge_point_occupied` events.**
+
 ## 1.3.0
 Events now work with sporadic refreshing: they fire at every refresh and carry EnBW's time of the change. The entity set is slimmer: duplicates are disabled by default.
 

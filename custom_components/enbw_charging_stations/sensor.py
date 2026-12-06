@@ -41,7 +41,6 @@ async def async_setup_entry(
             AvailabilityVisual(c),
             PlugTypes(c),
             MaxPower(c),
-            NearbyPersons(c),
             FetchedCount(c),
             ErrorCount(c),
             LastUpdate(c),
@@ -179,44 +178,6 @@ class MaxPower(EnbwEntity, SensorEntity):
     def native_value(self) -> float | None:
         v = self.coordinator.view
         return v["max_power_kw"] if v else None
-
-
-class NearbyPersons(EnbwEntity, SensorEntity):
-    """'None' or the names of the tracked persons inside the zone radius of the station."""
-
-    _attr_icon = "mdi:account-multiple"
-
-    def __init__(self, coordinator: StationCoordinator) -> None:
-        super().__init__(coordinator, "person_nearby")
-
-    @property
-    def available(self) -> bool:
-        return True  # independent of whether EnBW answers
-
-    def _names(self) -> list[str]:
-        """Friendly names, closest first."""
-        nearby = self.coordinator.nearby
-        names = []
-        for entity_id in sorted(nearby, key=lambda e: nearby[e]):
-            state = self.hass.states.get(entity_id)
-            names.append((state.attributes.get("friendly_name") if state else None) or entity_id)
-        return names
-
-    @property
-    def native_value(self) -> str:
-        return ", ".join(self._names()) or "None"
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        c = self.coordinator
-        return {
-            "count": len(c.nearby),
-            "persons": self._names(),
-            "entities": sorted(c.nearby),
-            "nearest_m": c.nearest_m,
-            "radius_m": c.proximity_radius,
-            "approaching": c.approaching,
-        }
 
 
 class FetchedCount(EnbwEntity, SensorEntity):

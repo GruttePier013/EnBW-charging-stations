@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -28,7 +29,6 @@ from .const import (
     DOMAIN,
     EVENT_CHARGE_POINT_AVAILABLE,
     EVENT_CHARGE_POINT_OCCUPIED,
-    EVENT_PERSON_IN_ZONE,
     MIN_APPROACH_REFRESH_GAP,
     STATION_BACKOFF_BASE,
     STATION_BACKOFF_MAX,
@@ -66,6 +66,15 @@ def issue_id(key: str) -> str:
 
 def gone_issue_id(key: str) -> str:
     return f"station_gone_{key}"
+
+
+def coarse_distance(meters: int) -> int:
+    """Rounded distance, so a moving person does not cause a state write per GPS fix and no exact position leaks."""
+    if meters < 1000:
+        return round(meters / 10) * 10
+    if meters < 10_000:
+        return round(meters / 100) * 100
+    return round(meters / 1000) * 1000
 
 
 class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -106,6 +115,8 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.approach_pending = False  # someone got closer since the last interval refresh
         # visit bookkeeping
         self._visit_start: datetime | None = None
+        self._visit_announced = False  # visit_started was fired, so visit_ended fires too
+        self._zone_listeners: list[Callable[[str, dict[str, Any]], None]] = []
         self._window_expired = False
         self._unsub_zone: CALLBACK_TYPE | None = None
         self._unsub_window: CALLBACK_TYPE | None = None
@@ -270,6 +281,9 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._visit_start is not None:  # back within the cooldown time: same visit, no new start
             return
         self._visit_start = dt_util.utcnow()
+        self._visit_announced = trigger  # not when the visit is only picked up again after a restart
+        if trigger:
+            self._fire_zone_event("visit_started")
         self.approach_pending = False  # the entry refresh covers the approach so far
         recent = time.monotonic() - self.last_fetch_monotonic < MIN_APPROACH_REFRESH_GAP
         _LOGGER.debug("Visit at %s starts (nearby=%s, entry refresh=%s)", self.key, self.nearby, trigger and not recent)
@@ -287,8 +301,11 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._unsub_cooldown = async_call_later(self.hass, self.zone_cooldown_min * 60, self._visit_end)
 
     @callback
-    def _visit_end(self, _now: datetime | None = None) -> None:
+    def _visit_end(self, _now: datetime | None = None, *, fire: bool = True) -> None:
         self._cancel("_unsub_zone", "_unsub_window", "_unsub_cooldown")
+        if self._visit_start is not None and self._visit_announced and fire:
+            self._fire_zone_event("visit_ended")
+        self._visit_announced = False
         self._visit_start = None
         self._window_expired = False
 
@@ -307,7 +324,7 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_shutdown(self) -> None:
         self._cancel_schedule()
-        self._visit_end()
+        self._visit_end(fire=False)
         self._cancel("_unsub_probe")
         await super().async_shutdown()
 
@@ -461,13 +478,6 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._status_since[key] = since
 
     # ---- events
-    def _person_names(self) -> list[str]:
-        names = []
-        for entity_id in sorted(self.nearby, key=lambda e: self.nearby[e]):
-            state = self.hass.states.get(entity_id)
-            names.append((state.attributes.get("friendly_name") if state else None) or entity_id)
-        return names
-
     def _detect_changed_points(self, old: dict[str, Any] | None, new: dict[str, Any]) -> None:
         """Fire an event for every charge point that became available or occupied since the previous refresh.
 
@@ -504,7 +514,6 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "total": new["total"],
                     "changed_at": point.get("status_since"),
                     "previous_status": prev["status"],
-                    "persons": self._person_names(),
                 },
             )
 
@@ -540,13 +549,17 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if nearby == self.nearby and nearest == self.nearest_m and nearest_entity == self.nearest_entity:
             return
         was_empty = not self.nearby
-        entered = set(nearby) - set(self.nearby)
+        previous = self.nearby
+        entered = set(nearby) - set(previous)
+        left = set(previous) - set(nearby)
         self.nearby = nearby
         self.nearest_m = nearest
         self.nearest_entity = nearest_entity
         if trigger:
+            for person in sorted(left):
+                self._fire_zone_event("person_left", person, previous[person])
             for person in sorted(entered):
-                self._fire_person_in_zone(person, nearby[person])
+                self._fire_zone_event("person_entered", person, nearby[person])
         if self.refresh_on_approach:
             if nearby and was_empty:
                 self._visit_enter(trigger)
@@ -554,21 +567,30 @@ class StationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._visit_leave()
         self.async_update_listeners()
 
-    def _fire_person_in_zone(self, person: str, distance: int) -> None:
-        """Bus event when a person enters the zone (driving, or without companion app activity)."""
-        state = self.hass.states.get(person)
-        tracker = self.entry.runtime_data.tracker
-        self.hass.bus.async_fire(
-            EVENT_PERSON_IN_ZONE,
-            {
-                "station_id": self.station_id,
-                "station_name": self.station["name"],
+    @callback
+    def async_add_zone_listener(self, listener: Callable[[str, dict[str, Any]], None]) -> CALLBACK_TYPE:
+        """Called (in order) for every zone event; returns the function that removes the listener."""
+        self._zone_listeners.append(listener)
+        return lambda: self._zone_listeners.remove(listener)
+
+    def _fire_zone_event(self, event_type: str, person: str | None = None, distance: int | None = None) -> None:
+        """Hand a zone event to the event entity of this station.
+
+        Deliberately not a bus event: the recorder stores bus events with all their data, which would build
+        a location history. The event entity keeps these attributes out of the recorder.
+        """
+        data: dict[str, Any] = {"in_zone": len(self.nearby)}
+        if person is not None:
+            state = self.hass.states.get(person)
+            tracker = self.entry.runtime_data.tracker
+            data |= {
                 "person": (state.attributes.get("friendly_name") if state else None) or person,
                 "entity_id": person,
                 "activity": tracker.current_activity(person) if tracker else None,
-                "distance_m": distance,
-            },
-        )
+                "distance_m": coarse_distance(distance) if distance is not None else None,
+            }
+        for listener in list(self._zone_listeners):
+            listener(event_type, data)
 
     @property
     def is_stale(self) -> bool:

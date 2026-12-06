@@ -22,18 +22,9 @@ from homeassistant.util import dt as dt_util
 
 from .api import distance_m
 from .const import ACTIVITIES_IGNORED, APPROACH_HOLD_MIN, APPROACH_MIN_DELTA_M
-from .coordinator import StationCoordinator
+from .coordinator import StationCoordinator, coarse_distance
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def coarse_distance(meters: int) -> int:
-    """Round for the distance sensor so a moving person does not cause a state write per GPS fix."""
-    if meters < 1000:
-        return round(meters / 10) * 10
-    if meters < 10_000:
-        return round(meters / 100) * 100
-    return round(meters / 1000) * 1000
 
 
 class ProximityTracker:

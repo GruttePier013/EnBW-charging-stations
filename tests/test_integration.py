@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -127,22 +127,95 @@ async def test_auth_failure_starts_reauth(hass: HomeAssistant, aioclient_mock):
     assert any(f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress())
 
 
-async def test_nearby_person_names_and_binary_removed(hass: HomeAssistant, aioclient_mock):
+def _coord(hass: HomeAssistant):
+    """The coordinator of the (single) test station."""
+    e = hass.config_entries.async_entries(DOMAIN)[0]
+    return next(iter(e.runtime_data.coordinators.values()))
+
+
+async def test_old_person_entities_removed(hass: HomeAssistant, aioclient_mock):
     aioclient_mock.get(DETAIL_URL, json=DETAIL)
     reg = er.async_get(hass)
     e = entry()
     e.add_to_hass(hass)
-    # old 'Persoon nabij' binary_sensor from an earlier version
+    # old 'Persoon nabij' binary_sensor and 'Persons nearby' sensor from earlier versions
     reg.async_get_or_create("binary_sensor", DOMAIN, "123_nearby", config_entry=e)
+    reg.async_get_or_create("sensor", DOMAIN, "123_person_nearby", config_entry=e)
     assert await hass.config_entries.async_setup(e.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert reg.async_get_entity_id("binary_sensor", DOMAIN, "123_nearby") is None
-    assert hass.states.get(eid(hass, "sensor", "person_nearby")).state == "None"
-    hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
-    hass.states.async_set("person.bob", "home", {"latitude": 52.3702, "longitude": 4.9002, "friendly_name": "Bob"})
+    assert reg.async_get_entity_id("sensor", DOMAIN, "123_person_nearby") is None
+
+
+async def test_zone_event_entity(hass: HomeAssistant, aioclient_mock):
+    """Entering/leaving fires on the zone event entity; who and how far never reach the recorder or the bus."""
+    from pytest_homeassistant_custom_component.common import async_capture_events
+
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    await setup(hass, entry())
+    zone = eid(hass, "event", "zone")
+    assert hass.states.get(zone).state == "unknown"  # available, nothing happened yet
+    bus = async_capture_events(hass, "*")
+    fired: list[dict] = []
+
+    @callback
+    def _record(event):
+        new = event.data["new_state"]
+        if event.data["entity_id"] == zone and new and new.attributes["event_type"].startswith("person_"):
+            fired.append(dict(new.attributes))
+
+    hass.bus.async_listen("state_changed", _record)
+
+    alice = {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"}
+    hass.states.async_set("person.alice", "home", alice)
     await hass.async_block_till_done(wait_background_tasks=True)
-    st = hass.states.get(eid(hass, "sensor", "person_nearby"))
-    assert st.state == "Alice, Bob" and st.attributes["count"] == 2
+    hass.states.async_set("person.bob", "home", {**alice, "friendly_name": "Bob"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass.states.async_set("person.alice", "not_home", {**alice, "latitude": 53.0, "longitude": 6.0})
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert [(a["event_type"], a["person"], a["in_zone"]) for a in fired] == [
+        ("person_entered", "Alice", 1),
+        ("person_entered", "Bob", 2),
+        ("person_left", "Alice", 1),
+    ]
+    assert fired[0]["entity_id"] == "person.alice" and fired[0]["distance_m"] % 10 == 0
+
+    # no bus event of this integration carries a person
+    assert not [e for e in bus if e.event_type.startswith(DOMAIN)]
+
+    # the recorder keeps only the event type
+    entity = hass.data["entity_components"]["event"].get_entity(zone)
+    unrecorded = entity._Entity__combined_unrecorded_attributes
+    assert {"person", "entity_id", "activity", "distance_m", "in_zone"} <= unrecorded
+    assert "event_type" not in unrecorded
+
+
+async def test_zone_visit_events(hass: HomeAssistant, aioclient_mock):
+    """With refreshing in the zone on, a visit start and end show up on the zone event entity."""
+    aioclient_mock.get(DETAIL_URL, json=DETAIL)
+    e = entry()
+    await setup(hass, e)
+    zone = eid(hass, "event", "zone")
+    coordinator = next(iter(e.runtime_data.coordinators.values()))
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": eid(hass, "switch", "zone_refresh")}, blocking=True
+    )
+    coordinator.zone_cooldown_min = 0
+    seen: list[str] = []
+
+    @callback
+    def _record(event):
+        if event.data["entity_id"] == zone and event.data["new_state"]:
+            seen.append(event.data["new_state"].attributes.get("event_type"))
+
+    hass.bus.async_listen("state_changed", _record)
+    alice = {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"}
+    hass.states.async_set("person.alice", "home", alice)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass.states.async_set("person.alice", "not_home", {**alice, "latitude": 53.0, "longitude": 6.0})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert seen == ["person_entered", "visit_started", "person_left", "visit_ended"]
 
 
 async def test_title_renamed(hass: HomeAssistant, aioclient_mock):
@@ -1004,7 +1077,7 @@ async def test_changed_charge_point_events(hass: HomeAssistant, aioclient_mock):
     # an automatic refresh fires too (nobody in the zone)
     await refresh(variant("AVAILABLE"))
     assert len(freed_events) == 1 and taken_events == []
-    assert freed_events[0].data["persons"] == [] and freed_events[0].data["previous_status"] == "occupied"
+    assert "persons" not in freed_events[0].data and freed_events[0].data["previous_status"] == "occupied"
     assert freed_events[0].data["changed_at"] is None  # no EnBW timestamp in this payload
 
     # and the other way round: occupied
@@ -1021,14 +1094,14 @@ async def test_changed_charge_point_events(hass: HomeAssistant, aioclient_mock):
     await refresh(DETAIL)
     assert taken_events == []
 
-    # with someone in the zone the event lists the persons
+    # with someone in the zone the event still names nobody
     freed_events.clear()
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"})
     await hass.async_block_till_done(wait_background_tasks=True)
     await refresh(variant("AVAILABLE"))
     assert len(freed_events) == 1
     data = freed_events[0].data
-    assert data["station_id"] == "123" and data["persons"] == ["Alice"]
+    assert data["station_id"] == "123" and "persons" not in data
     assert data["available"] == 3 and data["total"] == 4
     assert hass.states.get(eid(hass, "event", "event")).attributes["event_type"] == "charge_point_available"
 
@@ -1331,17 +1404,24 @@ async def test_station_map_position_can_be_overridden_and_reset(hass: HomeAssist
 
 
 # ---------------------------------------------------------------- companion app activity
-async def test_activity_filters_zone_and_fires_person_event(hass: HomeAssistant, aioclient_mock):
+async def test_activity_filters_zone_and_fires_zone_event(hass: HomeAssistant, aioclient_mock):
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
-
-    from custom_components.enbw_charging_stations.const import EVENT_PERSON_IN_ZONE
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     aioclient_mock.get(DETAIL_URL, json=DETAIL)
     e = entry()
     await setup(hass, e)
-    events = async_capture_events(hass, EVENT_PERSON_IN_ZONE)
+    zone = eid(hass, "event", "zone")
+    events = []
+
+    @callback
+    def _record(event):
+        new = event.data["new_state"]
+        if event.data["entity_id"] == zone and new and new.attributes.get("event_type") == "person_entered":
+            events.append(new.attributes)
+
+    hass.bus.async_listen("state_changed", _record)
 
     phone = MockConfigEntry(domain="mobile_app")
     phone.add_to_hass(hass)
@@ -1355,19 +1435,18 @@ async def test_activity_filters_zone_and_fires_person_event(hass: HomeAssistant,
     )
     coords = {"latitude": 52.3701, "longitude": 4.9001, "friendly_name": "Alice"}
     person = {**coords, "device_trackers": ["device_tracker.phone"]}
-    nearby = eid(hass, "sensor", "person_nearby")
 
     # walking: ignored
     hass.states.async_set("sensor.phone_activity", "walking")
     hass.states.async_set("person.alice", "home", person)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(nearby).state == "None" and events == []
+    assert events == [] and not _coord(hass).nearby
 
     # driving: counts and fires the event, also when only the activity changes (the person does not move)
     hass.states.async_set("sensor.phone_activity", "in_vehicle")
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(nearby).state == "Alice"
-    assert len(events) == 1 and events[0].data["activity"] == "in_vehicle" and events[0].data["station_id"] == "123"
+    assert list(_coord(hass).nearby) == ["person.alice"]
+    assert len(events) == 1 and events[0]["activity"] == "in_vehicle"
 
     # sensor unavailable: the person counts as before
     hass.states.async_set("person.alice", "not_home", {**coords, "latitude": 53.0, "longitude": 6.0})
@@ -1375,7 +1454,7 @@ async def test_activity_filters_zone_and_fires_person_event(hass: HomeAssistant,
     hass.states.async_set("sensor.phone_activity", "unavailable")
     hass.states.async_set("person.alice", "home", person)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(nearby).state == "Alice" and len(events) == 2
+    assert list(_coord(hass).nearby) == ["person.alice"] and len(events) == 2
 
     # a parked car reports "still": that counts too (only walking, running and cycling are ignored)
     hass.states.async_set("person.alice", "not_home", {**coords, "latitude": 53.0, "longitude": 6.0})
@@ -1383,7 +1462,7 @@ async def test_activity_filters_zone_and_fires_person_event(hass: HomeAssistant,
     hass.states.async_set("sensor.phone_activity", "still")
     hass.states.async_set("person.alice", "home", person)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert hass.states.get(nearby).state == "Alice" and len(events) == 3 and events[2].data["activity"] == "still"
+    assert list(_coord(hass).nearby) == ["person.alice"] and len(events) == 3 and events[2]["activity"] == "still"
 
 
 async def test_stale_check_runs_in_the_event_loop(hass: HomeAssistant, aioclient_mock, freezer, caplog):

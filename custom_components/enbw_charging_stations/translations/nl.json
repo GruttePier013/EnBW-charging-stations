@@ -476,9 +476,6 @@
       "power_max": {
         "name": "Maximaal vermogen"
       },
-      "person_nearby": {
-        "name": "Personen nabij"
-      },
       "points_fetched": {
         "name": "Opgehaalde laadpunten"
       },
@@ -530,6 +527,19 @@
           }
         },
         "name": "Laadpunt gewijzigd"
+      },
+      "zone": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "person_entered": "Persoon de zone in",
+              "person_left": "Persoon de zone uit",
+              "visit_started": "Bezoek gestart",
+              "visit_ended": "Bezoek afgelopen"
+            }
+          }
+        },
+        "name": "Zone-activiteit"
       }
     },
     "button": {

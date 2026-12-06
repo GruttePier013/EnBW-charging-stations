@@ -476,9 +476,6 @@
       "power_max": {
         "name": "Maximum power"
       },
-      "person_nearby": {
-        "name": "Persons nearby"
-      },
       "points_fetched": {
         "name": "Fetched charge points"
       },
@@ -530,6 +527,19 @@
           }
         },
         "name": "Charge point changed"
+      },
+      "zone": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "person_entered": "Person entered the zone",
+              "person_left": "Person left the zone",
+              "visit_started": "Visit started",
+              "visit_ended": "Visit ended"
+            }
+          }
+        },
+        "name": "Zone activity"
       }
     },
     "button": {
