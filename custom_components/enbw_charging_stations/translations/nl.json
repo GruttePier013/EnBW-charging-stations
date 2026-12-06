@@ -312,7 +312,7 @@
       },
       "settings": {
         "title": "Instellingen",
-        "description": "Kies welke personen meetellen voor de nabijheid (leeg = alle personen). Na vertrek uit de zone begint pas een nieuw verversbezoek als de zone zo lang leeg was; zo geeft GPS-ruis aan de rand geen extra verversingen.",
+        "description": "Kies welke personen meetellen voor de nabijheid. Alleen de gekozen personen worden gevolgd; niemand gekozen = geen verversen in de zone en geen zonegebeurtenissen. Na vertrek uit de zone begint pas een nieuw verversbezoek als de zone zo lang leeg was; zo geeft GPS-ruis aan de rand geen extra verversingen.",
         "data": {
           "persons": "Gevolgde personen",
           "zone_cooldown": "Opnieuw activeren na vertrek (min)",
@@ -476,9 +476,6 @@
       "power_max": {
         "name": "Maximaal vermogen"
       },
-      "person_nearby": {
-        "name": "Personen nabij"
-      },
       "points_fetched": {
         "name": "Opgehaalde laadpunten"
       },
@@ -530,6 +527,19 @@
           }
         },
         "name": "Laadpunt gewijzigd"
+      },
+      "zone": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "person_entered": "Persoon de zone in",
+              "person_left": "Persoon de zone uit",
+              "visit_started": "Bezoek gestart",
+              "visit_ended": "Bezoek afgelopen"
+            }
+          }
+        },
+        "name": "Zone-activiteit"
       }
     },
     "button": {

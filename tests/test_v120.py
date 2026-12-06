@@ -45,7 +45,7 @@ async def test_vanished_station_gets_its_own_repair_and_log(hass: HomeAssistant,
     assert "no longer knows station Proefstraat" in caplog.text
 
     diag = await async_get_config_entry_diagnostics(hass, e)
-    assert diag["stations"]["123"]["health"]["gone"] is True and diag["api"]["api_moved"] is False
+    assert diag["stations"]["station_1"]["health"]["gone"] is True and diag["api"]["api_moved"] is False
 
     aioclient_mock.clear_requests()
     aioclient_mock.get(DETAIL_URL, json=DETAIL)  # EnBW knows the station again
@@ -394,7 +394,7 @@ async def test_duplicate_entities_are_disabled_by_default(hass: HomeAssistant, a
         ("sensor", "location"),
         ("sensor", "operator"),
         ("sensor", "last_status_change"),
-        ("sensor", "person_nearby"),
+        ("event", "zone"),
         ("binary_sensor", "point_A"),
         ("event", "event"),
     ]:
