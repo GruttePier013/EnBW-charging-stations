@@ -4,11 +4,13 @@
 
 <h1 align="center">EnBW charging stations for Home Assistant</h1>
 
+<h3 align="center">🇳🇱 Free or occupied? Put the charge points you use on your HA map, and check them when you are about to arrive.</h3>
+
 <p align="center">
   See <b>which charge points are free right now</b>, right in Home Assistant: at EnBW's own stations
   and at every other network on EnBW's charging-station map.<br>
   Find stations on a map, add them as devices, see them as markers on the HA map, and let them refresh
-  automatically when you get close.
+  only when you get close.
 </p>
 
 <p align="center">
@@ -35,6 +37,20 @@
 > browser receives from that page. EnBW publishes no developer terms or licence for that API. Use it for
 > personal, non-commercial purposes and at your own risk. Read the
 > [disclaimer](#disclaimer-and-use-of-the-enbw-data) before you install.
+
+> [!TIP]
+> **Fresh data when you are about to need it, not a poll every minute, day and night.** This integration
+> does not poll by default (*Never*). It asks EnBW only when the answer is going to be used:
+>
+> - 📍 **When you come near a station:** a person enters the station's zone (one refresh on entry, then at
+>   the interval you choose while someone is there, stopping after the time you set), optionally **only
+>   while someone is getting closer**.
+> - 🗓️ **On a schedule you pick per station**, for example every 30 minutes between 06:00 and 09:00.
+> - 👆 **On demand:** the *Refresh* button, or the `refresh` action from your own automation.
+>
+> It also shows **since when** a charge point has its status (EnBW's own time) and who **operates** the
+> station, and puts a notice under *Repairs* when EnBW drops a station or moves its API. Who is where stays in your Home Assistant: persons are opt-in and never sent to EnBW (see
+> [Privacy and security](#privacy-and-security)). See [Refreshing near the station](#refreshing-near-the-station).
 
 ---
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- README and Dutch guide: a tagline and a *tip* block at the top that explain what sets the integration apart
+  (refreshing when you come near instead of constant polling, since-when, operator, repair notices, privacy).
+
 ### Fixed
 - The *Test* workflow failed on `pytest --verbose`: the privacy test for the debug log also read Home Assistant's own
   debug lines. It now checks only the integration's log lines. No change in behaviour.
