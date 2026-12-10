@@ -10,6 +10,21 @@ markers en een melding zodra er plek komt. Reken op 10 tot 15 minuten.
 > ontwikkelaarsvoorwaarden of licentie. Gebruik hem alleen voor jezelf, niet commercieel, en op eigen
 > risico. Lees de [disclaimer](#disclaimer-en-gebruik-van-de-enbw-gegevens) voordat je installeert.
 
+> [!TIP]
+> **Verse gegevens als je ze nodig hebt, geen verversing elke minuut, dag en nacht.** Standaard ververst
+> de integratie niets (*Nooit*). Hij vraagt EnBW alleen om gegevens op het moment dat ze gebruikt worden:
+>
+> - 📍 **Als je bij een laadpaal in de buurt komt:** een persoon komt de zone binnen (één verversing bij
+>   binnenkomst, daarna met het interval dat je kiest zolang er iemand is, tot de tijd die je instelt),
+>   eventueel **alleen als iemand dichterbij komt**.
+> - 🗓️ **Op een schema per laadpaal**, bijvoorbeeld elke 30 minuten tussen 06:00 en 09:00.
+> - 👆 **Op verzoek:** de knop *Vernieuwen*, of de actie `refresh` vanuit je eigen automatisering.
+>
+> Je ziet ook **sinds wanneer** een laadpunt zijn status heeft (de eigen tijd van EnBW), wie de laadpaal
+> **beheert**, en krijgt een melding onder *Reparaties* als EnBW een laadpaal laat vallen of de API
+> verhuist. Wie waar is blijft in je eigen Home Assistant: personen zijn opt-in en gaan nooit naar EnBW
+> (zie [Privacy en veiligheid](#privacy-en-veiligheid)). Zie [Verversen in de zone](#7-verversen-in-de-zone).
+
 ## Wat kan het?
 
 - 🔌 **Vrije laadpunten per laadpaal**, met de status van elk laadpunt, het vermogen, de connectoren en de openingstijden.

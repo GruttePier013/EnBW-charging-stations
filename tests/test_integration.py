@@ -1623,5 +1623,9 @@ async def test_debug_log_names_no_persons(hass: HomeAssistant, aioclient_mock, c
     await setup(hass, entry())
     hass.states.async_set("person.alice", "home", {"latitude": 52.3701, "longitude": 4.9001})
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert "Visit at 123 starts (in zone=1" in caplog.text
-    assert "person.alice" not in caplog.text
+    # only the integration's own lines: older Home Assistant versions log every state change at debug level
+    ours = "\n".join(
+        r.getMessage() for r in caplog.records if r.name.startswith("custom_components.enbw_charging_stations")
+    )
+    assert "Visit at 123 starts (in zone=1" in ours
+    assert "person.alice" not in ours
