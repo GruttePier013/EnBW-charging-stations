@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The *Test* workflow failed on `pytest --verbose`: the privacy test for the debug log also read Home Assistant's own
+  debug lines. It now checks only the integration's log lines. No change in behaviour.
+
 ## 1.4.0
 Privacy: who is near a station no longer ends up in the database, persons are opt-in and diagnostics no longer reveal where you live.
 
